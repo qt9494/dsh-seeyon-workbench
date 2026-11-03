@@ -760,7 +760,7 @@ function writeMeetingCache(map) {
 }
 
 export async function fetchMeetings(config) {
-  const raw = await callTool(config, T_MEETING_LIST, { listType: 'pending', pageNo: '1', pageSize: '12' })
+  const raw = await callTool(config, T_MEETING_LIST, { listType: 'pending', pageNo: 1, pageSize: 12 })
   const data = unwrap(raw) || raw
   const rows = data && Array.isArray(data.data) ? data.data : []
   const items = []
