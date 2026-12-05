@@ -1,6 +1,6 @@
 {
   "name": "dsh-seeyon-workbench",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Seeyon workbench for DeepSeek Harness: OA to-dos and meetings, the skill catalog, and one-click aTrust VPN in a single panel.",
   "type": "module",
   "main": "index.js",
