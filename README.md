@@ -1,35 +1,43 @@
 # dsh-seeyon-workbench
 
-一个面板装下致远的三件事：**OA 待办 / 会议**、**SkillHub 技能市场**、**VPN 一键穿透**。
+把致远 OA 的日常操作收进一个面板：**待办处理台**、**会议**、**SkillHub 技能市场**、**aTrust VPN 一键登录**。
 
-One panel for Seeyon work: OA to-dos & meetings, the SkillHub skill catalog, and one-click aTrust VPN.
+One panel for Seeyon work: a to-do board with summaries and batch actions, meetings, the skill catalog, and one-click aTrust VPN.
 
 ## 界面
 
-    ┌──────────────────────────────────────────────┐
-    │ 致远工作台                              [• VPN] │
-    ├──────────────────────────────────────────────┤
-    │ 待办   会议   skillhub   ··· 新建协同 主页 刷新 设置 │
-    ├──────────────────────────────────────────────┤
-    │ 内容                                          │
-    └──────────────────────────────────────────────┘
+    ┌──────────────────────────────────────────────────────────┐
+    │ ▣ 致远工作台   待办 会议 skillhub              ● VPN      │
+    ├──────────────────────────────────────────────────────────┤
+    │ □ 全选  共 8 条                    设置 新建 刷新 批量处理 │
+    │ ╭──────────────────────────────────────────────────────╮ │
+    │ │ □ 周计划：四川大项目实施二组-缑云浩-2026年12月第2周  [处理] │ │
+    │ │   计划标题：2026年12月第2周工作计划 · 12-07 ~ 12-11      │ │
+    │ │   #工作计划                                           │ │
+    │ ╰──────────────────────────────────────────────────────╯ │
+    └──────────────────────────────────────────────────────────┘
 
-- **待办 / 会议**：待办台整块挂进来，右侧那组小字转发的就是它自带的操作（新建表单 / 主页 / 刷新 / 设置）
-- **skillhub**：技能面板保持自身布局，只隐藏品牌块
-- **VPN**：右上角按钮进入 VPN 视图，内置浏览器打开 aTrust 登录页、自动填表并点击登录，以隧道拿到内网地址为成功判据
+- **待办**：每行带一句话摘要（从表单正文提炼），可勾选批量处理，也可单条处理
+- **处理**：弹窗里选 动作（提交/暂存/回退/撤销/终止）、态度（同意/不同意/已阅）、填写意见，确认后提交
+- **新建**：切到原插件面板，用它自己的新建流程（模板选择 → 填表），并注入填表助手
+- **设置**：工作台内置，连接 / OA 登录 / 填表助手 / 意见模板 / 字段模板五组配置
+- **会议 / skillhub / VPN**：原插件面板与 VPN 视图，样式与工作台对齐
+
 ## 原理
 
-**Host**：`vendor/` 里是三份宿主模块的原样拷贝，`index.js` 依次 `apply(ctx)`；路由与配置目录（`~/.dsh/seeyon-todo`、`~/.dsh/vpn`）保持不变。
+**Host**：`vendor/` 内是三份宿主模块的原样拷贝，`index.js` 依次 `apply(ctx)`；路由与配置目录（`~/.dsh/seeyon-todo`、`~/.dsh/vpn`）保持不变。
 
-**Client**：`client.js` 由 `build.mjs` 拼装。头部接管 `window.__ModuleLoader__.load`，只截获这三个插件的 Client 注册（其它插件原样放行），再用一套只接管 `main` 槽的假 `ctx` 把旧面板实例化，渲染进工作台内容区。
+**Client**：`client.js` 由 `build.mjs` 拼装。头部接管 `window.__ModuleLoader__.load`，只截获这三个插件的 Client 注册（其它插件原样放行），再用一套只接管 `main` 槽的假 `ctx` 把旧面板实例化，渲染进工作台。
+
+**视觉**：一套 CSS 变量（`--wb-*`）管亮/暗两套主题，深色跟随系统 `prefers-color-scheme`。
 
 ## 安装
 
-    dsh plugin --profile web add github:OWNER/dsh-seeyon-workbench
+    dsh plugin --profile web add github:qt9494/dsh-seeyon-workbench
 
-或在 DSH 的 设置 → 插件 里安装本地包，重启 DSH。
+或在 DSH 的「设置 → 插件」里安装本地包，重启 DSH。
 
-> 工作台接管了 `@local/dsh-seeyon-todo` / `@local/dsh-skillhub` / `@local/dsh-vpn` 的全部接口；如果这三个仍作为 bundle 加载，路由会重复注册，需要先移除。
+> 工作台接管了 `@local/dsh-seeyon-todo` / `@local/dsh-skillhub` / `@local/dsh-vpn` 的全部接口；这三个若仍作为 bundle 加载，路由会重复注册，需先移除。
 
 ## 构建
 
@@ -39,32 +47,30 @@ One panel for Seeyon work: OA to-dos & meetings, the SkillHub skill catalog, and
 
 ## 配置
 
-| 项 | 位置 |
-| --- | --- |
-| OA 网关、MCP 授权码 | OA 二级条「设置」 |
-| VPN 服务器 / 账号 / 密码 / 成功判定探针 | VPN 视图「设置」 |
+工作台内点「设置」即可，写的是 `~/.dsh/seeyon-todo/config.json`：
 
-VPN 密码用 Windows DPAPI 加密后存 `~/.dsh/vpn/config.json`，只有当前 Windows 用户能解。
+| 组 | 字段 |
+| --- | --- |
+| 连接 | MCP 网关地址、授权码、每页条数、最大页数 |
+| OA 登录 | OA 地址、用户名、密码、自动登录 |
+| 填表助手 | 自动注入、默认审批态度 |
+| 模板 | 意见模板、字段模板 |
+
+VPN 的服务器与账号在 VPN 视图里配，密码用 Windows DPAPI 加密存储。
 
 ## 排障
 
 | 现象 | 处理 |
 | --- | --- |
 | 面板空白「没加载出来」 | 被挂载插件的 Client 没进 bundle，检查 `vendor/` 与 `build.mjs` |
-| OA 按钮点不动 | 面板 `.st-actions .st-btn` 顺序变了，按新顺序改 `clickAction(n)` |
-| VPN 登录页白屏 | webview 不能放进带 filter/transform/滚动裁剪的容器，VPN 视图固定 `overflow:hidden` |
+| 待办列表报网关参数错误 | 网关 schema 会变：`baseParam.*` 多为 string，会议列表的分页是 integer |
+| 摘要一直不显示 | 摘要来源是 `FORM_EXTRACT`，需要有效的 MCP 授权码 |
 | VPN 已连但显示未连接 | 探针必须是 `host:port`，脏值会让判定失败 |
-
-## 来源与许可
-
-`vendor/` 下三份代码（OA 待办台、SkillHub 面板、aTrust VPN）均为本项目作者自研，此前未单独公开发布，
-未包含任何第三方代码，随本仓库以 MIT 分发。逐项说明见 [`vendor/SOURCES.md`](vendor/SOURCES.md)。
-
-> 这三块实现与独立安装的同名插件**二选一，不可同装** —— Host 半会注册同一批路由，重复安装会冲突。
+| 新建后没有填表助手 | 设置里确认「自动注入」已开，且表单是在面板内置浏览器中打开 |
 
 ## 许可
 
-本项目以 **MIT** 发布，完整条款见 [LICENSE](LICENSE)。
+本项目以 **MIT** 发布，见 [LICENSE](LICENSE)。
 
 `vendor/` 下的三份代码（OA 待办台、SkillHub 面板、aTrust VPN）均为本项目作者自研，以同一 MIT 条款随本仓库分发；
 其中 `vendor/dsh-skillhub/vendor/fflate.mjs` 为第三方库 [fflate](https://github.com/101arrowz/fflate)（MIT，© 2023 Arjun Barrett），

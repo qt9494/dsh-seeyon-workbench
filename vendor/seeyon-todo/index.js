@@ -37,10 +37,20 @@ const T_DRAFT_CREATE = '4ed67b1c10b8bf5858b3bb81d74dcee7'
 const T_DRAFT_READ = 'd43c092a6d243d1c96d58b71b1ef26c2'
 const T_DRAFT_UPDATE = '107f28b7cf1fa8ea0b2415c701411b4b'
 const T_DRAFT_CONTINUE = '6e454242029dfb335c7902ab65b1f84c'
+const T_FORM_OPEN = '7adea37fe448a71cf6d7ea6b4ced7b29'
+const T_MEMBER_SEARCH = '8f032181331ca59c52a13dbad7d872bc'
+const T_ME = '9f119828bec06e1274ce91ac99def047'
+const T_UNIT_MEMBERS = '119e2494fb514eb6d133e8c58f3b2be2'
+const T_RECENT_MEMBERS = 'ba84f6c719b3e6f68d37fcc174d357f3'
+const T_SUBTABLE_OP = '43aa87335a880e3a577b466f5c8c9232'
 const WEEKLY_TEMPLATE_ID = '6405666956814665521'
 const T_MEETING_LIST = 'f4e455e8ca57a2677d26daa7f3889504'
 const T_MEETING_RECEIPT = '0e3d0ff4023a55cceb1a00c0cc86bc5a'
 const T_MEETING_DETAIL = 'bb59afbf105014868ceb1b2cf6d9cb4c'
+const T_FAST_DEAL = 'abcc8cd97c2e3b334b67f33e58b992da'
+const T_FORM_LAUNCH = '41303228899b72b9a0ecd9d34a89c0aa'
+const T_RELATION_LIST = 'ad64c268dec4b04a6e56194f40645975'
+const T_RELATION_FILL = 'ed61bf8dd1f09f9bf1f86fb31d8cc7f1'
 const T_CONFIRM = 'confirm_tool_call'
 
 /**
@@ -1195,6 +1205,411 @@ function methodGuard(request, response, allowed) {
   return false
 }
 
+// ------------------------------------------------------ 待办处理台（B）
+
+const gistCache = new Map()
+const GIST_TTL = 10 * 60 * 1000
+const GIST_SKIP = /^(表单ID|数据ID|表单名称|发起时间|上次报告日期|周报编号|计划编号|事项ID|协同ID|是否CAP4表单|流程ID|节点ID)$/
+
+/** 从表单抽取文本里提炼一句"这条待办讲了什么"。 */
+function buildGist(formText) {
+  const text = String(formText || '')
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  let formName = ''
+  const picked = []
+  for (const line of lines) {
+    const match = line.match(/^([^：:]{2,12})[：:](.*)$/)
+    if (!match) continue
+    const key = match[1].trim()
+    const value = match[2].trim()
+    if (key === '表单名称') { formName = value; continue }
+    if (!value || value === '0' || value.length > 60) continue
+    if (GIST_SKIP.test(key)) continue
+    if (picked.some((item) => item.key === key)) continue
+    picked.push({ key, value })
+    if (picked.length >= 4) break
+  }
+  const body = picked.map((item) => item.key + '：' + item.value).join(' · ')
+  let gist = body
+  if (!gist) {
+    // 非 CAP4 协同：去掉【CAP4表单】这类标题行，取正文首段
+    const plain = lines.filter((line) => !/^【.*】$/.test(line)).join(' ').replace(/\s+/g, ' ').trim()
+    gist = plain.slice(0, 80)
+  }
+  return { formName, gist: gist.slice(0, 160) }
+}
+
+async function affairGist(config, affairId) {
+  const key = String(affairId)
+  const hit = gistCache.get(key)
+  if (hit && Date.now() - hit.at < GIST_TTL) return hit
+  try {
+    const raw = await callTool(config, T_FORM_EXTRACT, { affairId: key })
+    const data = unwrap(raw) || raw || {}
+    const result = buildGist(data.formText || data.fullText || '')
+    const entry = { ...result, at: Date.now() }
+    gistCache.set(key, entry)
+    return entry
+  } catch (error) {
+    const entry = { formName: '', gist: '', error: error instanceof Error ? error.message : String(error), at: Date.now() }
+    gistCache.set(key, entry)
+    return entry
+  }
+}
+
+/** 待办列表 + 每条的一句话摘要。 */
+export async function listTodosWithGist(config, options = {}) {
+  const data = await fetchTodos(config, options)
+  const items = Array.isArray(data.items) ? data.items : []
+  const result = []
+  for (let i = 0; i < items.length; i += 4) {
+    const slice = items.slice(i, i + 4)
+    const gists = await Promise.all(slice.map((item) => affairGist(config, item.id)))
+    slice.forEach((item, index) => result.push({ ...item, ...gists[index] }))
+  }
+  return { ...data, items: result }
+}
+
+/** 批量处理：action 提交/暂存/撤销/终止/回退，attitude 同意/不同意/已阅。 */
+export async function dealAffairs(config, affairIds, options = {}) {
+  const ids = (Array.isArray(affairIds) ? affairIds : String(affairIds || '').split(',')).map((id) => String(id).trim()).filter(Boolean)
+  if (!ids.length) throw new TodoError('args', '至少选择一条待办')
+  const action = String(options.action || 'continue-submit')
+  if (!['continue-submit', 'temp-save', 'cancel', 'terminate', 'return'].includes(action)) {
+    throw new TodoError('args', '不支持的处理动作：' + action)
+  }
+  const args = { action, affairIds: ids.join(',') }
+  if (options.attitude) args.attitude = String(options.attitude)
+  if (options.content) args.content = String(options.content)
+  const raw = await callToolConfirmed(config, T_FAST_DEAL, args)
+  const data = unwrap(raw) || raw || {}
+  const failed = Array.isArray(data.failList) ? data.failList : Array.isArray(data.failures) ? data.failures : []
+  return { ok: failed.length === 0, count: ids.length, failed, result: data }
+}
+
+// ---------------------------------------------- 关联字段（手动关联）
+
+/** 关联候选列表：返回可选择的记录（项目等）。 */
+export async function listRelationData(config, options = {}) {
+  const masterId = String(options.masterId || '')
+  const relationShipId = String(options.relationShipId || '')
+  const fromRelationAttr = String(options.fromRelationAttr || '')
+  if (!masterId || !relationShipId || !fromRelationAttr) throw new TodoError('args', '缺少 masterId / relationShipId / fromRelationAttr')
+  const raw = await callTool(config, T_RELATION_LIST, {
+    pageNum: String(options.pageNum || 1),
+    pageSize: String(options.pageSize || 20),
+    query: { masterId, relationShipId, fromRelationAttr },
+  })
+  const data = unwrap(raw) || raw || {}
+  const page = data.data || {}
+  const rows = Array.isArray(page.data) ? page.data : []
+  return {
+    multipleSelect: Boolean(data.multipleSelect),
+    total: Number(page.total) || rows.length,
+    items: rows.map((row) => {
+      const showData = row.showData || {}
+      const cells = Object.keys(showData).map((key) => ({
+        field: key,
+        display: String(showData[key].display || ''),
+        value: String(showData[key].value ?? ''),
+        text: String(showData[key].showValue ?? ''),
+      }))
+      return { recordId: String(row.masterId || ''), toFormType: String(row.toFormType || ''), cells, raw: row }
+    }).filter((item) => item.recordId),
+  }
+}
+
+/** 选中关联记录后回填，并回读草稿拿到带出的字段值。 */
+export async function fillRelation(config, options = {}) {
+  const masterId = String(options.masterId || '')
+  const relationShipId = String(options.relationShipId || '')
+  const record = options.record
+  if (!masterId || !relationShipId || !record) throw new TodoError('args', '缺少 masterId / relationShipId / record')
+  const selected = [record]
+  const raw = await callToolConfirmed(config, T_RELATION_FILL, {
+    masterId,
+    relationShipId,
+    selectDatas: selected,
+    selectRecordIds: [{ recordId: String(record.masterId || record.recordId || '') }],
+    isMultipleSelect: Boolean(options.multipleSelect),
+  })
+  const data = unwrap(raw) || raw || {}
+  // 回读草稿，拿到联动后的值
+  let fields = []
+  try {
+    const readRaw = await callTool(config, T_DRAFT_READ, { masterId, subTablePreviewLimit: 3 })
+    const read = unwrap(readRaw) || readRaw || {}
+    fields = (Array.isArray(read.masterFields) ? read.masterFields : []).map((item) => ({
+      name: String(item.fieldName || ''),
+      value: item.value === null || item.value === undefined ? '' : String(item.value),
+      showValue: item.showValue === null || item.showValue === undefined ? '' : String(item.showValue),
+    }))
+  } catch {
+    fields = []
+  }
+  return { ok: true, fields, raw: data }
+}
+
+// ---------------------------------------------------- 新建表单（A · 发起）
+
+const PINNED_TEMPLATE_RE = /工作日志|项目日志|周工作计划|周报|工时登记/
+const recentTemplates = []
+
+/** 新建用的模板列表：常用置顶 + 最近使用 + 全量（前端自行搜索）。 */
+export async function listTemplatesForNew(config, keyword) {
+  const all = await listTemplates(config)
+  const needle = String(keyword || '').trim()
+  const rows = needle ? all.filter((item) => item.name.includes(needle)) : all
+  const pinned = rows.filter((item) => PINNED_TEMPLATE_RE.test(item.name)).slice(0, 10)
+  const recent = recentTemplates
+    .map((id) => rows.find((item) => item.id === id))
+    .filter(Boolean)
+  const pinnedIds = new Set(pinned.map((item) => item.id))
+  const rest = rows.filter((item) => !pinnedIds.has(item.id)).slice(0, 150)
+  return { pinned, recent, items: rest, total: rows.length }
+}
+
+function rememberTemplate(templateId) {
+  const id = String(templateId || '')
+  if (!id) return
+  const index = recentTemplates.indexOf(id)
+  if (index >= 0) recentTemplates.splice(index, 1)
+  recentTemplates.unshift(id)
+  if (recentTemplates.length > 8) recentTemplates.length = 8
+}
+
+/** 把已填好的草稿作为流程发起（action=send）或存为待发（saveDraft）。 */
+export async function submitFormDraft(config, options = {}) {
+  const templateId = options.templateId ? String(options.templateId) : ''
+  const masterId = options.masterId ? String(options.masterId) : ''
+  if (!templateId) throw new TodoError('args', '缺少 templateId')
+  const action = options.action === 'saveDraft' ? 'saveDraft' : 'send'
+  const formWorkflow = { templateId }
+  if (masterId) formWorkflow.formDataId = masterId
+  if (options.processName) formWorkflow.processName = String(options.processName)
+  if (options.postscript) formWorkflow.postscript = String(options.postscript)
+  const raw = await callToolConfirmed(config, T_FORM_LAUNCH, {
+    type: 'formWorkflow',
+    action,
+    sourceType: 'new',
+    formWorkflow,
+  })
+  const data = unwrap(raw) || raw || {}
+  rememberTemplate(templateId)
+  const ok = data.success !== false && !data.failureReason
+  return {
+    ok,
+    action,
+    affairId: data.affairId ? String(data.affairId) : '',
+    subject: String(data.subject || ''),
+    webUrl: data.webUrl ? absoluteUrl(data.webUrl, config.oaOrigin) : '',
+    reason: data.failureReason ? String(data.failureReason) : '',
+    raw: data,
+  }
+}
+
+// ------------------------------------------------------------ 表单编辑（A）
+
+function normalizeFormField(field) {
+  const enums = Array.isArray(field.enums)
+    ? field.enums.map((item) => ({ value: String(item.enumValue ?? item.id ?? ''), label: String(item.showValue ?? '') }))
+    : null
+  return {
+    name: field.name,
+    display: field.display || field.name,
+    relationInfo: Array.isArray(field.relationInfo) ? (field.relationInfo[0] || null) : (field.relationInfo || null),
+    inputType: field.inputType || 'text',
+    fieldType: field.fieldType || '',
+    required: Boolean(field.required),
+    editable: field.editable !== false && field.auth !== 'browse',
+    auth: field.auth || '',
+    value: field.value === null || field.value === undefined ? '' : String(field.value),
+    showValue: field.showValue === null || field.showValue === undefined ? '' : String(field.showValue),
+    enums,
+    attachmentInfos: Array.isArray(field.attachmentInfos) ? field.attachmentInfos : null,
+  }
+}
+
+function normalizeFormSchema(schema) {
+  const source = schema || {}
+  const masterRaw = source.masterFields || {}
+  const fields = Array.isArray(masterRaw) ? masterRaw.map(normalizeFormField) : Object.values(masterRaw).map(normalizeFormField)
+  const subTables = (Array.isArray(source.subTables) ? source.subTables : []).map((table) => ({
+    tableName: table.tableName,
+    display: table.tableDisplay || table.tableName,
+    fields: (Array.isArray(table.fields) ? table.fields : []).map(normalizeFormField),
+  }))
+  return { fields, subTables }
+}
+
+/** 打开待办表单 / 按模板建草稿，一次拿到 masterId + 可编辑字段结构。 */
+export async function openFormForEdit(config, target) {
+  const args = {}
+  if (target && target.affairId) args.affairId = String(target.affairId)
+  else if (target && target.templateId) args.templateId = String(target.templateId)
+  else if (target && target.formId) {
+    args.formId = String(target.formId)
+    if (target.formBindId) args.formBindId = String(target.formBindId)
+  } else {
+    throw new TodoError('args', '需要 affairId、templateId 或 formId 之一')
+  }
+  const raw = await callToolConfirmed(config, T_FORM_OPEN, args)
+  const data = unwrap(raw) || {}
+  const masterId = data.masterId ? String(data.masterId) : ''
+  const schema = normalizeFormSchema(data.schema)
+  if (!masterId) return { masterId, schema }
+
+  // 草稿当前数据：既给出真实展示顺序，也带出明细行
+  let read = null
+  try {
+    const readRaw = await callTool(config, T_DRAFT_READ, { masterId, subTablePreviewLimit: 20 })
+    read = unwrap(readRaw) || readRaw || null
+  } catch {
+    read = null
+  }
+  if (read && typeof read === 'object') {
+    const order = new Map()
+    const latest = new Map()
+    const rows = Array.isArray(read.masterFields) ? read.masterFields : []
+    rows.forEach((item, index) => {
+      const name = String(item.fieldName || item.name || '')
+      if (!name) return
+      order.set(name, index)
+      latest.set(name, item)
+    })
+    if (order.size) {
+      schema.fields = schema.fields.slice().sort((a, b) => {
+        const ia = order.has(a.name) ? order.get(a.name) : Number.MAX_SAFE_INTEGER
+        const ib = order.has(b.name) ? order.get(b.name) : Number.MAX_SAFE_INTEGER
+        return ia - ib
+      })
+      for (const field of schema.fields) {
+        const hit = latest.get(field.name)
+        if (!hit) continue
+        if (hit.value !== undefined && hit.value !== null) field.value = String(hit.value)
+        if (hit.showValue !== undefined && hit.showValue !== null) field.showValue = String(hit.showValue)
+      }
+    }
+    const rowMap = new Map()
+    for (const table of Array.isArray(read.subTables) ? read.subTables : []) {
+      const key = String(table.tableName || table.tablename || '')
+      if (key) rowMap.set(key, Array.isArray(table.rows) ? table.rows : [])
+    }
+    for (const table of schema.subTables) {
+      const list = rowMap.get(table.tableName) || []
+      table.rows = list.map((row) => {
+        const cells = {}
+        for (const value of Array.isArray(row.values) ? row.values : []) {
+          const name = String(value.fieldName || '')
+          if (name) cells[name] = value.showValue === null || value.showValue === undefined ? '' : String(value.showValue)
+        }
+        return { id: String(row.id || ''), cells }
+      })
+    }
+  }
+  return { masterId, schema }
+}
+
+function collectFormErrors(data) {
+  const source = data && typeof data === 'object' ? data : {}
+  const buckets = [source.errors, source.validateErrors, source.fieldErrors, source.errorList].filter(Array.isArray)
+  const out = []
+  for (const bucket of buckets) {
+    for (const item of bucket) {
+      if (!item) continue
+      if (typeof item === 'string') out.push({ name: '', message: item })
+      else out.push({ name: String(item.fieldName || item.name || ''), message: String(item.message || item.msg || item.error || '校验未通过') })
+    }
+  }
+  if (!out.length && source.success === false && source.message) out.push({ name: '', message: String(source.message) })
+  return out
+}
+
+/** 写字段并让网关校验+回读。fields: [{name,value,showValue}]；subTables 直接转发网关结构。 */
+export async function saveFormFields(config, masterId, fields, subTables, deleted) {
+  if (!masterId) throw new TodoError('args', '缺少 masterId')
+  const masterFields = (Array.isArray(fields) ? fields : [])
+    .filter((item) => item && item.name)
+    .map((item) => ({ name: item.name, value: String(item.value ?? ''), showValue: String(item.showValue ?? item.value ?? '') }))
+  const payload = {}
+  if (masterFields.length) payload.masterTable = { changedFields: masterFields.map((item) => item.name), record: { fields: masterFields } }
+  if (Array.isArray(subTables) && subTables.length) payload.subTables = subTables
+  const hasDeletes = Boolean(deleted && Array.isArray(deleted.rows) && deleted.rows.length && deleted.tableName)
+  if (!payload.masterTable && !payload.subTables && !hasDeletes) return { ok: true, skipped: true, errors: [] }
+  const args = { masterId: String(masterId), formDataParams: payload, subTablePreviewLimit: 20 }
+  if (hasDeletes) {
+    args.deleteRowIds = deleted.rows.map((id) => String(id))
+    args.deleteSubTableName = String(deleted.tableName)
+  }
+  const raw = await callToolConfirmed(config, T_DRAFT_CONTINUE, args)
+  const data = unwrap(raw) || raw || {}
+  const errors = collectFormErrors(data)
+  return { ok: errors.length === 0, errors, savedFields: masterFields.length }
+}
+
+const memberCache = { at: 0, accountId: '', items: [] }
+const MEMBER_CACHE_MS = 10 * 60 * 1000
+
+function toMemberItem(item) {
+  return {
+    id: String(item.id ?? item.memberId ?? ''),
+    name: String(item.name ?? item.memberName ?? ''),
+    department: String(item.deptName ?? item.departmentName ?? ''),
+  }
+}
+
+async function currentAccountId(config) {
+  const raw = await callTool(config, T_ME, {})
+  const data = unwrap(raw) || raw || {}
+  return String(data.accountId || data.unitId || (data.account && data.account.id) || '')
+}
+
+/**
+ * 网关的人员关键字搜索接口对本账号返回空数组，改为：
+ * 拉当前单位全量人员（分页 100）缓存 10 分钟，再在本地过滤。
+ */
+async function loadUnitMembers(config) {
+  const fresh = memberCache.at && Date.now() - memberCache.at < MEMBER_CACHE_MS
+  if (fresh && memberCache.items.length) return memberCache.items
+  const accountId = memberCache.accountId || (await currentAccountId(config))
+  if (!accountId) return []
+  const items = []
+  const seen = new Set()
+  for (let page = 1; page <= 40; page += 1) {
+    const raw = await callTool(config, T_UNIT_MEMBERS, { accountId, pageNum: page, pageSize: 100 })
+    const data = unwrap(raw) || raw
+    const rows = Array.isArray(data) ? data : (data && (data.data || data.list)) || []
+    if (!Array.isArray(rows) || !rows.length) break
+    for (const row of rows) {
+      const item = toMemberItem(row)
+      if (!item.id || !item.name || seen.has(item.id)) continue
+      seen.add(item.id)
+      items.push(item)
+    }
+    if (rows.length < 100) break
+  }
+  memberCache.at = Date.now()
+  memberCache.accountId = accountId
+  memberCache.items = items
+  return items
+}
+
+/** 人员搜索，供表单里的 member 字段选择。keyword 为空时返回最近联系人。 */
+export async function searchOrgEntities(config, keyword, kind) {
+  const needle = String(keyword || '').trim().toLowerCase()
+  const matches = (item) => item.name.toLowerCase().includes(needle) || item.department.toLowerCase().includes(needle)
+  if (!needle) {
+    const raw = await callTool(config, T_RECENT_MEMBERS, {})
+    const data = unwrap(raw) || raw
+    const rows = Array.isArray(data) ? data : (data && (data.data || data.list)) || []
+    const items = (Array.isArray(rows) ? rows : []).map(toMemberItem).filter((item) => item.id && item.name)
+    return { kind: kind || 'member', items: items.slice(0, 20), source: 'recent' }
+  }
+  const all = await loadUnitMembers(config)
+  const hit = all.filter(matches)
+  return { kind: kind || 'member', items: hit.slice(0, 30), source: 'unit', scanned: all.length }
+}
+
 // ---------------------------------------------------------------- 插件入口
 
 export function apply(ctx) {
@@ -1272,6 +1687,128 @@ export function apply(ctx) {
         const body = await readJsonBody(request, 8 * 1024)
         const result = await createFormDraft(config, body.templateId, body.templateName)
         sendJson(response, 200, result)
+      } catch (error) {
+        sendJson(response, 500, { ok: false, error: describeError(error, config) })
+      }
+    })
+
+    route('/form/open', async (request, response) => {
+      if (!methodGuard(request, response, ['POST'])) return
+      if (!isTrustedRequest(request)) return sendJson(response, 403, { ok: false, error: 'forbidden' })
+      const config = readConfig()
+      try {
+        const body = await readJsonBody(request, 8 * 1024)
+        const result = await openFormForEdit(config, body)
+        sendJson(response, 200, { ok: true, ...result })
+      } catch (error) {
+        sendJson(response, 500, { ok: false, error: describeError(error, config) })
+      }
+    })
+
+    route('/form/save', async (request, response) => {
+      if (!methodGuard(request, response, ['POST'])) return
+      if (!isTrustedRequest(request)) return sendJson(response, 403, { ok: false, error: 'forbidden' })
+      const config = readConfig()
+      try {
+        const body = await readJsonBody(request, 256 * 1024)
+        const result = await saveFormFields(config, body.masterId, body.fields, body.subTables, body.deleted)
+        sendJson(response, 200, result)
+      } catch (error) {
+        sendJson(response, 500, { ok: false, error: describeError(error, config) })
+      }
+    })
+
+    route('/todo/list', async (request, response) => {
+      if (!methodGuard(request, response, ['GET'])) return
+      if (!isTrustedRequest(request)) return sendJson(response, 403, { ok: false, error: 'forbidden' })
+      const config = readConfig()
+      try {
+        const url = new URL(request.url, 'http://placeholder')
+        const pages = Number(url.searchParams.get('pages')) || 0
+        const data = await listTodosWithGist(config, pages ? { pages } : {})
+        sendJson(response, 200, { ok: true, ...data, levels: LEVEL_LABELS })
+      } catch (error) {
+        sendJson(response, 200, { ok: false, error: describeError(error, config), items: [], total: 0 })
+      }
+    })
+
+    route('/todo/deal', async (request, response) => {
+      if (!methodGuard(request, response, ['POST'])) return
+      if (!isTrustedRequest(request)) return sendJson(response, 403, { ok: false, error: 'forbidden' })
+      const config = readConfig()
+      try {
+        const body = await readJsonBody(request, 16 * 1024)
+        const result = await dealAffairs(config, body.affairIds, {
+          action: body.action,
+          attitude: body.attitude,
+          content: body.content,
+        })
+        sendJson(response, 200, result)
+      } catch (error) {
+        sendJson(response, 500, { ok: false, error: describeError(error, config) })
+      }
+    })
+
+    route('/form/templates', async (request, response) => {
+      if (!methodGuard(request, response, ['GET'])) return
+      if (!isTrustedRequest(request)) return sendJson(response, 403, { ok: false, error: 'forbidden' })
+      const config = readConfig()
+      try {
+        const url = new URL(request.url, 'http://placeholder')
+        const data = await listTemplatesForNew(config, url.searchParams.get('q') || '')
+        sendJson(response, 200, { ok: true, ...data })
+      } catch (error) {
+        sendJson(response, 500, { ok: false, error: describeError(error, config) })
+      }
+    })
+
+    route('/form/submit', async (request, response) => {
+      if (!methodGuard(request, response, ['POST'])) return
+      if (!isTrustedRequest(request)) return sendJson(response, 403, { ok: false, error: 'forbidden' })
+      const config = readConfig()
+      try {
+        const body = await readJsonBody(request, 32 * 1024)
+        const result = await submitFormDraft(config, body)
+        sendJson(response, 200, result)
+      } catch (error) {
+        sendJson(response, 500, { ok: false, error: describeError(error, config) })
+      }
+    })
+
+    route('/form/relation/list', async (request, response) => {
+      if (!methodGuard(request, response, ['POST'])) return
+      if (!isTrustedRequest(request)) return sendJson(response, 403, { ok: false, error: 'forbidden' })
+      const config = readConfig()
+      try {
+        const body = await readJsonBody(request, 8 * 1024)
+        const result = await listRelationData(config, body)
+        sendJson(response, 200, { ok: true, ...result })
+      } catch (error) {
+        sendJson(response, 500, { ok: false, error: describeError(error, config) })
+      }
+    })
+
+    route('/form/relation/fill', async (request, response) => {
+      if (!methodGuard(request, response, ['POST'])) return
+      if (!isTrustedRequest(request)) return sendJson(response, 403, { ok: false, error: 'forbidden' })
+      const config = readConfig()
+      try {
+        const body = await readJsonBody(request, 64 * 1024)
+        const result = await fillRelation(config, body)
+        sendJson(response, 200, result)
+      } catch (error) {
+        sendJson(response, 500, { ok: false, error: describeError(error, config) })
+      }
+    })
+
+    route('/org/members', async (request, response) => {
+      if (!methodGuard(request, response, ['GET'])) return
+      if (!isTrustedRequest(request)) return sendJson(response, 403, { ok: false, error: 'forbidden' })
+      const config = readConfig()
+      try {
+        const url = new URL(request.url, 'http://placeholder')
+        const result = await searchOrgEntities(config, url.searchParams.get('q') || '', url.searchParams.get('kind') || 'member')
+        sendJson(response, 200, { ok: true, ...result })
       } catch (error) {
         sendJson(response, 500, { ok: false, error: describeError(error, config) })
       }
@@ -1530,7 +2067,18 @@ export function apply(ctx) {
       })
     })
 
+    // 人员缓存 10 分钟；启动时后台预热，避免首次在表单里选人卡 20 多秒
+    const warmTimer = setTimeout(() => {
+      try {
+        const config = readConfig()
+        if (config && config.token) loadUnitMembers(config).catch(() => {})
+      } catch {
+        // 配置还没写好时静默跳过
+      }
+    }, 5000)
+
     return () => {
+      clearTimeout(warmTimer)
       stopInjection()
       for (const dispose of disposers) {
         try {

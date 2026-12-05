@@ -481,6 +481,61 @@
     return false
   }
 
+  var LAST_FORM = 'seeyon-todo:lastForm'
+
+  /** 页面上当前可填的控件数量，用来做"能不能填"的即时反馈。 */
+  function countFillable() {
+    try {
+      var list = editableElements(document)
+      var n = 0
+      for (var i = 0; i < list.length; i += 1) if (isVisible(list[i])) n += 1
+      return n
+    } catch (error) {
+      return 0
+    }
+  }
+
+  /** 把当前页面已填好的值记下来（按字段标签），下次同类表单可一键回填。 */
+  function rememberCurrent() {
+    var list = editableElements(document)
+    var out = []
+    for (var i = 0; i < list.length; i += 1) {
+      var node = list[i]
+      if (!isVisible(node)) continue
+      var label = nearbyLabel(node) || ''
+      var value = String(node.value == null ? node.textContent : node.value || '').trim()
+      if (!label || !value) continue
+      if (out.some(function (item) { return item.label === label })) continue
+      out.push({ label: label, value: value })
+    }
+    writeStore(LAST_FORM, out)
+    toast(out.length ? '已记住 ' + out.length + ' 个字段' : '没找到可记住的字段', out.length ? 'ok' : 'warn')
+  }
+
+  /** 用上次记住的值回填同名字段。 */
+  function restoreLast() {
+    var saved = readStore(LAST_FORM, [])
+    if (!saved.length) {
+      toast('还没有记住过填写内容', 'warn')
+      return 0
+    }
+    var filled = 0
+    var missed = []
+    for (var i = 0; i < saved.length; i += 1) {
+      var item = saved[i]
+      if (!item || !item.label) continue
+      var target = findFieldByLabel(item.label)
+      if (target) {
+        setControlValue(target, String(item.value))
+        filled += 1
+      } else {
+        missed.push(item.label)
+      }
+    }
+    toast(filled ? '已回填 ' + filled + ' 个字段' + (missed.length ? '，未找到：' + missed.slice(0, 3).join('、') : '') : '上次记住的字段这次都没找到', filled ? 'ok' : 'warn')
+    return filled
+  }
+
   function fillFields() {
     var fields = Array.isArray(payload.fields) ? payload.fields : []
     var maps = readStore(STORAGE.fields, [])
@@ -667,6 +722,15 @@
     '.prompt .acts{display:flex;gap:7px;justify-content:flex-end;margin-top:11px}',
     '.prompt .acts button{height:28px;padding:0 12px;border-radius:8px;font-size:12px;cursor:pointer;border:1px solid #dfe4f1;background:#fff;color:#46506a}',
     '.prompt .acts button.ok{background:#3b5bfd;border-color:#3b5bfd;color:#fff;font-weight:600}',
+    '.panel{background:rgba(255,255,255,.74)!important;backdrop-filter:blur(20px) saturate(150%);-webkit-backdrop-filter:blur(20px) saturate(150%);border:1px solid rgba(255,255,255,.8)!important;box-shadow:0 20px 48px rgba(16,24,40,.16),inset 0 1px 0 rgba(255,255,255,.9)!important}',
+    '.head{background:rgba(255,255,255,.5)!important;border-bottom:1px solid rgba(16,24,40,.06)!important;backdrop-filter:blur(8px)}',
+    '.chip{background:rgba(255,255,255,.72)!important;border:1px solid rgba(16,24,40,.09)!important}',
+    '.foot{background:rgba(255,255,255,.5)!important;border-top:1px solid rgba(16,24,40,.06)!important}',
+    '.panel.collapsed .body,.panel.collapsed .foot{display:none}',
+    '.panel.collapsed .head{border-bottom:0}',
+    '.stat{display:inline-flex;align-items:center;margin-left:6px;padding:1px 6px;border-radius:999px;background:rgba(47,107,255,.1);color:#2f6bff;font-size:10.5px;font-weight:600;vertical-align:middle}',
+    '.more{display:flex;gap:6px;margin-top:8px}',
+    'button.ghost.small{height:27px;flex:1;font-size:11.5px}',
     '@media (prefers-color-scheme:dark){.panel{background:#1b2030;border-color:#2c3449}.head{background:linear-gradient(135deg,#1d2436,#232b40);border-bottom-color:#2c3449}.titles b{color:#eef1f8}.titles span{color:#9aa3b8}.section h4{color:#8f98ae}.chip{background:#232b40;border-color:#333d57;color:#d7dceb}.chip:hover{background:#2a334c;color:#fff}.body{color:#d7dceb}.prompt{background:#1b2030;border-color:#2c3449}.prompt h5{color:#eef1f8}.prompt input{background:#232b40;border-color:#333d57;color:#eef1f8}.foot{background:#171c2a;border-top-color:#2c3449}button.ghost{background:#232b40;border-color:#333d57;color:#c9d0e2}select.sel{background:#232b40;border-color:#333d57;color:#eef1f8}.iconbtn:hover{background:#2a334c}.hint{color:#8f98ae}}',
   ].join('\n')
 
@@ -757,9 +821,15 @@
     var head = el('div', { class: 'head' }, [
       el('div', { class: 'logo' }, [icon(['M5 4h14v16H5z', 'M8 8h8', 'M8 12h5']) ]),
       el('div', { class: 'titles' }, [
-        el('b', { text: '致远表单助手' }),
+        el('b', null, ['致远表单助手', el('span', { class: 'stat', text: '可填 ' + countFillable() })]),
         el('span', { text: current.subject || '表单填写与意见代填' }),
       ]),
+      el('button', {
+        class: 'iconbtn',
+        type: 'button',
+        title: '折叠 / 展开',
+        onclick: function () { panelEl.classList.toggle('collapsed') },
+      }, [icon(['M6 9l6 6 6-6'])]),
       el('button', { class: 'iconbtn', type: 'button', title: '关闭', onclick: closePanel }, [icon(['M6 6l12 12M18 6L6 18'])]),
     ])
 
@@ -801,6 +871,10 @@
     var fillBtn = el('button', { class: 'primary', type: 'button', text: fieldCount ? '填入 ' + fieldCount + ' 个字段' : '一键填入（先绑定字段）' })
     fillBtn.addEventListener('click', function () { fillFields() })
     fieldsSection.appendChild(fillBtn)
+    var more = el('div', { class: 'more' })
+    more.appendChild(el('button', { class: 'ghost small', type: 'button', text: '记住本次', title: '把当前页面已填好的值记下来', onclick: rememberCurrent }))
+    more.appendChild(el('button', { class: 'ghost small', type: 'button', text: '回填上次', title: '用上次记住的值回填同名字段', onclick: restoreLast }))
+    fieldsSection.appendChild(more)
     fieldsSection.appendChild(el('div', { class: 'hint', text: '按字段名匹配表单控件。匹配不到时，点「拾取元素」在页面上点一下这个控件，绑定一次即可长期复用。' }))
     body.appendChild(fieldsSection)
 
