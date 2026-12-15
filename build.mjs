@@ -16,7 +16,7 @@ const header = `/* 致远A8 智能工作台（MCP Demo）— 自动组装，请�
 ;(function () {
   if (!window.__ModuleLoader__) return
   window.__ModuleLoader__.load({
-    id: PKG.name,
+    id: ${JSON.stringify(PKG.name)},
     factory: function (require) {
       var React = require('react');
       var h = React.createElement;
@@ -26,7 +26,7 @@ const header = `/* 致远A8 智能工作台（MCP Demo）— 自动组装，请�
 
 const footer = `
       // ---------------- 组装结束 ----------------
-      return { name: PKG.name.split('/').pop(), inject: ['slots', 'locale', 'layout'], apply: OA.apply };
+      return { name: ${JSON.stringify(PKG.name.split('/').pop())}, inject: ['slots', 'locale', 'layout'], apply: OA.apply };
     },
   });
 })();
