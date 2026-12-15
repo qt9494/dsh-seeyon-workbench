@@ -1,18 +1,28 @@
 {
   "name": "dsh-seeyon-workbench",
-  "version": "0.2.1",
-  "description": "Seeyon workbench for DeepSeek Harness: OA to-dos and meetings, the skill catalog, and one-click aTrust VPN in a single panel.",
+  "version": "2.1.0",
+  "description": "Seeyon OA workbench for DeepSeek Harness: AI to-dos, form launch, upcoming meetings, SkillHub catalog and one-click aTrust VPN behind a single tabbed panel.",
   "type": "module",
   "main": "index.js",
   "exports": {
     ".": "./index.js",
-    "./client": "./client.js"
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
   },
   "files": [
     "index.js",
+    "mcp.js",
+    "review.js",
+    "vpn.js",
+    "worker.ps1",
+    "skillhub.js",
+    "install.js",
     "client.js",
     "cordis.patch.yml",
-    "vendor/**",
+    "locale/*.json",
+    "vendor/*",
+    "icon.svg",
     "README.md",
     "LICENSE"
   ],
@@ -22,8 +32,14 @@
     "deepseek-harness",
     "seeyon",
     "oa",
-    "vpn"
+    "vpn",
+    "mcp",
+    "workbench"
   ],
+  "engines": {
+    "dsh": ">=0.1.0-rc.1"
+  },
+  "os": ["win32"],
   "license": "MIT",
   "repository": {
     "type": "git",

@@ -1,4 +1,5 @@
-# dsh bundle patch: inserts the Seeyon workbench (OA + skillhub + VPN) into a profile.
+# dsh bundle patch: inserts the Seeyon workbench (AI to-dos / form launch / meetings / SkillHub / VPN)
+# into a profile as a single sidebar entry with tabs.
 - insert:
-    - id: seeyon-workbench
+    - id: seeyon-workbench-2
       name: dsh-seeyon-workbench

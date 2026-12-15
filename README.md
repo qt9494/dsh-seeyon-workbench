@@ -1,77 +1,69 @@
-# dsh-seeyon-workbench
+# 致远工作台 (dsh-seeyon-workbench)
 
-把致远 OA 的日常操作收进一个面板：**待办处理台**、**会议**、**SkillHub 技能市场**、**aTrust VPN 一键登录**。
+DeepSeek Harness 插件：把致远 OA（V5/A8）的日常操作收进侧栏**一个入口、五个页签**，走致远官方 MCP 网关，不注入、不改 OA 页面。
 
-One panel for Seeyon work: a to-do board with summaries and batch actions, meetings, the skill catalog, and one-click aTrust VPN.
+A DeepSeek Harness plugin that puts Seeyon OA work into a single sidebar entry with five tabs, driven by the official Seeyon MCP gateway.
 
-## 界面
+## 页签 / Tabs
 
-    ┌──────────────────────────────────────────────────────────┐
-    │ ▣ 致远工作台   待办 会议 skillhub              ● VPN      │
-    ├──────────────────────────────────────────────────────────┤
-    │ □ 全选  共 8 条                    设置 新建 刷新 批量处理 │
-    │ ╭──────────────────────────────────────────────────────╮ │
-    │ │ □ 周计划：四川大项目实施二组-缑云浩-2026年12月第2周  [处理] │ │
-    │ │   计划标题：2026年12月第2周工作计划 · 12-07 ~ 12-11      │ │
-    │ │   #工作计划                                           │ │
-    │ ╰──────────────────────────────────────────────────────╯ │
-    └──────────────────────────────────────────────────────────┘
+| 页签 | 做什么 |
+|---|---|
+| **AI 待办** | 待办列表（超期/今天/全部）、按优先级与类型筛选、逐条 AI 审核、同意/驳回/批量办理、催办/移交/回退、一句话办理 |
+| **AI 发起** | 一句话召回模板 → 建草稿 → 智能填单 → 校验 → 提交（保存到「待发」或直接发送）；表单同时渲染主表与明细表字段，只回填用户改过的字段 |
+| **待开会议** | 待参会列表：时间 / 地点 / 主持人 / 状态（进行中、未开始、已结束），支持搜索 |
+| **SkillHub** | 致远技能市场目录（约 288 个技能）、分类筛选、搜索、一键安装到 `~/.agents/skills` |
+| **连接设置** | MCP 网关地址 + 授权码、连通性测试、工具目录、**内置浏览器登录 aTrust VPN** |
 
-- **待办**：每行带一句话摘要（从表单正文提炼），可勾选批量处理，也可单条处理
-- **处理**：弹窗里选 动作（提交/暂存/回退/撤销/终止）、态度（同意/不同意/已阅）、填写意见，确认后提交
-- **新建**：切到原插件面板，用它自己的新建流程（模板选择 → 填表），并注入填表助手
-- **设置**：工作台内置，连接 / OA 登录 / 填表助手 / 意见模板 / 字段模板五组配置
-- **会议 / skillhub / VPN**：原插件面板与 VPN 视图，样式与工作台对齐
+右上角有深浅色切换（只影响本插件页面）。
 
-## 原理
+## 依赖 / Requirements
 
-**Host**：`vendor/` 内是三份宿主模块的原样拷贝，`index.js` 依次 `apply(ctx)`；路由与配置目录（`~/.dsh/seeyon-todo`、`~/.dsh/vpn`）保持不变。
+- Windows（VPN 侧使用 aTrust 客户端与其命令行）
+- 致远 OA V5/A8，且开通 MCP 网关 + 一个 MCP 授权码
+- 访问 `xt.seeyon.com` 需要处在专网内，先连 aTrust VPN
+- DeepSeek Harness 0.1.0-rc.1 及以上
 
-**Client**：`client.js` 由 `build.mjs` 拼装。头部接管 `window.__ModuleLoader__.load`，只截获这三个插件的 Client 注册（其它插件原样放行），再用一套只接管 `main` 槽的假 `ctx` 把旧面板实例化，渲染进工作台。
+## 安装 / Install
 
-**视觉**：一套 CSS 变量（`--wb-*`）管亮/暗两套主题，深色跟随系统 `prefers-color-scheme`。
+```sh
+dsh plugin add github:qt9494/dsh-seeyon-workbench
+```
 
-## 安装
+从源码安装也可以（仓库自带构建产物 `client.js`，无需再构建）：
 
-    dsh plugin --profile web add github:qt9494/dsh-seeyon-workbench
+```sh
+git clone https://github.com/qt9494/dsh-seeyon-workbench
+dsh plugin add ./dsh-seeyon-workbench
+```
 
-或在 DSH 的「设置 → 插件」里安装本地包，重启 DSH。
+装好后侧栏会出现「致远工作台」，先在**连接设置**里填网关地址和 MCP 授权码（授权码只保存在本机 Host 侧 `~/.dsh/<profile>/seeyon-workbench/mcp.json`，不会下发到浏览器），再按需连接 VPN。
 
-> 工作台接管了 `@local/dsh-seeyon-todo` / `@local/dsh-skillhub` / `@local/dsh-vpn` 的全部接口；这三个若仍作为 bundle 加载，路由会重复注册，需先移除。
+## 配置 / Configuration
 
-## 构建
+| 项 | 位置 |
+|---|---|
+| MCP 网关 + 授权码 | 连接设置页，或 `~/.dsh/<profile>/seeyon-workbench/mcp.json`（首次可从 `~/.dsh/seeyon-todo/config.json` 自动导入） |
+| VPN 账号/服务器 | 连接设置页，密码用 DPAPI 加密保存在 `~/.dsh/vpn/config.json` |
+| 主题 | 页签条右上角切换，存在浏览器 localStorage |
 
-    node build.mjs
+## 截图 / Screenshots
 
-改了 `src/ui.js` 或 `vendor/*/client.js` 之后重跑即可。
+![Upcoming meetings](assets/screenshot-1.png)
+![SkillHub](assets/screenshot-2.png)
+![Dark mode](assets/screenshot-3.png)
 
-## 配置
+## 实现要点 / How it works
 
-工作台内点「设置」即可，写的是 `~/.dsh/seeyon-todo/config.json`：
+- Host 半（`index.js`、`mcp.js`）把 MCP 网关收敛成同源路由 `/dsh-ai/mcp/*`：模板召回、建草稿、填单、校验、提交、待办读写、会议、用户/部门检索；授权码不下发浏览器。
+- 写操作走「预演 + 显式确认」：先校验并返回待补字段清单，用户补完后才提交；默认只保存到「待发」，不自动发送。
+- VPN 通过 `vpn.js` + `worker.ps1` 驱动 aTrust 客户端，桌面版用内置 webview 完成登录，Web 版退回系统浏览器。
+- SkillHub 目录由 `skillhub.js` 从 `skillhub.seeyon.com` 拉取并缓存，安装走 `install.js`。
 
-| 组 | 字段 |
-| --- | --- |
-| 连接 | MCP 网关地址、授权码、每页条数、最大页数 |
-| OA 登录 | OA 地址、用户名、密码、自动登录 |
-| 填表助手 | 自动注入、默认审批态度 |
-| 模板 | 意见模板、字段模板 |
+## 第三方代码 / Third-party code
 
-VPN 的服务器与账号在 VPN 视图里配，密码用 Windows DPAPI 加密存储。
+- `vendor/fflate.mjs` — fflate, MIT（见 `vendor/fflate-LICENSE`），用于解压技能包。
+- `skillhub.js` / `install.js` 取自同一作者的 SkillHub 插件实现。
 
-## 排障
+## 许可 / License
 
-| 现象 | 处理 |
-| --- | --- |
-| 面板空白「没加载出来」 | 被挂载插件的 Client 没进 bundle，检查 `vendor/` 与 `build.mjs` |
-| 待办列表报网关参数错误 | 网关 schema 会变：`baseParam.*` 多为 string，会议列表的分页是 integer |
-| 摘要一直不显示 | 摘要来源是 `FORM_EXTRACT`，需要有效的 MCP 授权码 |
-| VPN 已连但显示未连接 | 探针必须是 `host:port`，脏值会让判定失败 |
-| 新建后没有填表助手 | 设置里确认「自动注入」已开，且表单是在面板内置浏览器中打开 |
-
-## 许可
-
-本项目以 **MIT** 发布，见 [LICENSE](LICENSE)。
-
-`vendor/` 下的三份代码（OA 待办台、SkillHub 面板、aTrust VPN）均为本项目作者自研，以同一 MIT 条款随本仓库分发；
-其中 `vendor/dsh-skillhub/vendor/fflate.mjs` 为第三方库 [fflate](https://github.com/101arrowz/fflate)（MIT，© 2023 Arjun Barrett），
-许可原文见同目录 `fflate-LICENSE`。逐项说明见 [`vendor/SOURCES.md`](vendor/SOURCES.md)。
+MIT
