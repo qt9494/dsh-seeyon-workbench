@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 
+const PKG = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
 const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
 const SRC = path.join(HERE, 'src')
 const OUT = path.join(HERE, 'client.js')
@@ -15,7 +16,7 @@ const header = `/* 致远A8 智能工作台（MCP Demo）— 自动组装，请�
 ;(function () {
   if (!window.__ModuleLoader__) return
   window.__ModuleLoader__.load({
-    id: '@local/dsh-seeyon-workbench2',
+    id: PKG.name,
     factory: function (require) {
       var React = require('react');
       var h = React.createElement;
@@ -25,7 +26,7 @@ const header = `/* 致远A8 智能工作台（MCP Demo）— 自动组装，请�
 
 const footer = `
       // ---------------- 组装结束 ----------------
-      return { name: 'dsh-seeyon-workbench2', inject: ['slots', 'locale', 'layout'], apply: OA.apply };
+      return { name: PKG.name.split('/').pop(), inject: ['slots', 'locale', 'layout'], apply: OA.apply };
     },
   });
 })();

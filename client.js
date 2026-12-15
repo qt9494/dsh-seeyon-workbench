@@ -2,7 +2,7 @@
 ;(function () {
   if (!window.__ModuleLoader__) return
   window.__ModuleLoader__.load({
-    id: '@local/dsh-seeyon-workbench2',
+    id: PKG.name,
     factory: function (require) {
       var React = require('react');
       var h = React.createElement;
@@ -8467,7 +8467,7 @@
 })();
 
       // ---------------- 组装结束 ----------------
-      return { name: 'dsh-seeyon-workbench2', inject: ['slots', 'locale', 'layout'], apply: OA.apply };
+      return { name: PKG.name.split('/').pop(), inject: ['slots', 'locale', 'layout'], apply: OA.apply };
     },
   });
 })();
