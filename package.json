@@ -1,57 +1,59 @@
 {
-  "name": "dsh-seeyon-workbench",
-  "version": "2.1.0",
-  "description": "Seeyon OA workbench for DeepSeek Harness: AI to-dos, form launch, upcoming meetings, SkillHub catalog and one-click aTrust VPN behind a single tabbed panel.",
-  "type": "module",
-  "main": "index.js",
-  "exports": {
-    ".": "./index.js",
-    "./client": "./client.js",
-    "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
-  },
-  "files": [
-    "index.js",
-    "mcp.js",
-    "review.js",
-    "vpn.js",
-    "worker.ps1",
-    "skillhub.js",
-    "install.js",
-    "client.js",
-    "cordis.patch.yml",
-    "locale/*.json",
-    "vendor/*",
-    "icon.svg",
-    "README.md",
-    "LICENSE"
-  ],
-  "keywords": [
-    "dsh",
-    "dsh-plugin",
-    "deepseek-harness",
-    "seeyon",
-    "oa",
-    "vpn",
-    "mcp",
-    "workbench"
-  ],
-  "engines": {
-    "dsh": ">=0.1.0-rc.1"
-  },
-  "os": ["win32"],
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/qt9494/dsh-seeyon-workbench.git"
-  },
-  "dsh": {
-    "bundle": {
-      "patch": "./cordis.patch.yml"
-    },
-    "client": {
-      "platform": "web",
-      "immediately": true
-    }
-  }
+    "name":  "dsh-seeyon-workbench",
+    "version":  "2.1.1",
+    "description":  "Seeyon OA workbench for DeepSeek Harness: AI to-dos, form launch, upcoming meetings, SkillHub catalog and one-click aTrust VPN behind a single tabbed panel.",
+    "type":  "module",
+    "main":  "index.js",
+    "exports":  {
+                    ".":  "./index.js",
+                    "./client":  "./client.js",
+                    "./locale/*.json":  "./locale/*.json",
+                    "./icon":  "./icon.svg"
+                },
+    "files":  [
+                  "index.js",
+                  "mcp.js",
+                  "review.js",
+                  "vpn.js",
+                  "worker.ps1",
+                  "skillhub.js",
+                  "install.js",
+                  "client.js",
+                  "cordis.patch.yml",
+                  "locale/*.json",
+                  "vendor/*",
+                  "icon.svg",
+                  "README.md",
+                  "LICENSE"
+              ],
+    "keywords":  [
+                     "dsh",
+                     "dsh-plugin",
+                     "deepseek-harness",
+                     "seeyon",
+                     "oa",
+                     "vpn",
+                     "mcp",
+                     "workbench"
+                 ],
+    "engines":  {
+                    "dsh":  "\u003e=0.1.0-rc.1"
+                },
+    "os":  [
+               "win32"
+           ],
+    "license":  "MIT",
+    "repository":  {
+                       "type":  "git",
+                       "url":  "https://github.com/qt9494/dsh-seeyon-workbench.git"
+                   },
+    "dsh":  {
+                "bundle":  {
+                               "patch":  "./cordis.patch.yml"
+                           },
+                "client":  {
+                               "platform":  "web",
+                               "immediately":  true
+                           }
+            }
 }
