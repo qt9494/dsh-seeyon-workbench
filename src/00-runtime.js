@@ -105,6 +105,17 @@
         return res.data
       })
     },
+    /** 保存 VPN 配置：{ server, user, password }（password 留空 = 不改已保存的密码）。 */
+    saveConfig: function (body) {
+      return rawFetch('/vpn/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {}),
+      }).then(function (res) {
+        if (res.status !== 200) throw new Error((res.data && (res.data.error || res.data.message)) || 'VPN 配置保存失败')
+        return res.data
+      })
+    },
     connect: function () {
       return rawFetch('/vpn/api/connect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(function (res) {
         return res.data
