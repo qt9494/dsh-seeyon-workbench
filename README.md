@@ -12,7 +12,7 @@ A DeepSeek Harness plugin that puts Seeyon OA work into a single sidebar entry w
 | **AI 发起** | 一句话召回模板 → 建草稿 → 智能填单 → 校验 → 提交（保存到「待发」或直接发送）；表单同时渲染主表与明细表字段，只回填用户改过的字段 |
 | **待开会议** | 待参会列表：时间 / 地点 / 主持人 / 状态（进行中、未开始、已结束），支持搜索 |
 | **SkillHub** | 致远技能市场目录（约 288 个技能）、分类筛选、搜索、一键安装到 `~/.agents/skills` |
-| **连接设置** | MCP 网关地址 + 授权码、连通性测试、工具目录、**内置浏览器登录 aTrust VPN** |
+| **连接设置** | MCP 网关地址 + 授权码 + **VPN 网址 / 账号 / 密码**（同一面板可编辑）、连通性测试、工具目录、**内置浏览器登录 aTrust VPN** |
 
 右上角有深浅色切换（只影响本插件页面）。
 
@@ -43,7 +43,7 @@ dsh plugin add ./dsh-seeyon-workbench
 | 项 | 位置 |
 |---|---|
 | MCP 网关 + 授权码 | 连接设置页，或 `~/.dsh/<profile>/seeyon-workbench/mcp.json`（首次可从 `~/.dsh/seeyon-todo/config.json` 自动导入） |
-| VPN 账号/服务器 | 连接设置页，密码用 DPAPI 加密保存在 `~/.dsh/vpn/config.json` |
+| VPN 网址 / 账号 / 密码 | 连接设置页「修改配置（OA 网关 + VPN）」面板，与 OA 地址一起保存；密码用 DPAPI 加密保存在 `~/.dsh/vpn/config.json`，留空表示不修改 |
 | 主题 | 页签条右上角切换，存在浏览器 localStorage |
 
 ## 截图 / Screenshots
