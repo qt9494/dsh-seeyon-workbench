@@ -8,7 +8,7 @@
       var h = React.createElement;
       var OA = { pages: {}, version: '0.2.0', React: React, h: h };
       // ---------------- 以下由 src/*.js 依次注入 ----------------
-/* ==== src/00-runtime.js (55.0 KB) ==== */
+/* ==== src/00-runtime.js (55.5 KB) ==== */
 /**
  * src/00-runtime.js — 运行时公共层（所有页面共享）。
  *
@@ -113,6 +113,17 @@
     state: function () {
       return rawFetch('/vpn/api/state').then(function (res) {
         if (res.status !== 200) throw new Error((res.data && (res.data.error || res.data.message)) || 'VPN 状态读取失败')
+        return res.data
+      })
+    },
+    /** 保存 VPN 配置：{ server, user, password }（password 留空 = 不改已保存的密码）。 */
+    saveConfig: function (body) {
+      return rawFetch('/vpn/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {}),
+      }).then(function (res) {
+        if (res.status !== 200) throw new Error((res.data && (res.data.error || res.data.message)) || 'VPN 配置保存失败')
         return res.data
       })
     },
@@ -8036,7 +8047,7 @@
   }
 })();
 
-/* ==== src/96-connect.js (15.7 KB) ==== */
+/* ==== src/96-connect.js (19.2 KB) ==== */
 /**
  * src/96-connect.js — 连接设置：网关地址、授权码、工具目录、连通性自检。
  */
@@ -8105,6 +8116,20 @@
     var vpnViewPair = OA.React.useState(false)
     var vpnViewOpen = vpnViewPair[0]
     var setVpnViewOpen = vpnViewPair[1]
+    // VPN 配置表单（网址 / 账号 / 密码）——和 OA 网关地址放在同一个「修改配置」面板里
+    var vpnServerPair = OA.React.useState('')
+    var vpnServer = vpnServerPair[0]
+    var setVpnServer = vpnServerPair[1]
+    var vpnUserPair = OA.React.useState('')
+    var vpnUser = vpnUserPair[0]
+    var setVpnUser = vpnUserPair[1]
+    var vpnPassPair = OA.React.useState('')
+    var vpnPass = vpnPassPair[0]
+    var setVpnPass = vpnPassPair[1]
+    // 只有读到过 VPN 配置（state 里有 config）才允许提交，避免空值把已保存的账号覆盖掉
+    var vpnLoadedPair = OA.React.useState(false)
+    var vpnLoaded = vpnLoadedPair[0]
+    var setVpnLoaded = vpnLoadedPair[1]
 
     function load() {
       OA.mcp.config()
@@ -8124,15 +8149,24 @@
         .catch(function (e) {
           setHealth({ ok: false, message: (e && e.message) || '无法连接 Host' })
         })
-      loadVpn()
+      loadVpn(true)
     }
 
-    function loadVpn() {
+    /** syncForm=true 时把已保存的 VPN 配置回填到表单（只在首次加载 / 手动刷新 / 保存后调用，轮询不覆盖正在输入的内容）。 */
+    function loadVpn(syncForm) {
       if (!OA.vpn) return
       OA.vpn
         .state()
         .then(function (data) {
           setVpn(data || null)
+          if (data && data.config) {
+            setVpnLoaded(true)
+            if (syncForm) {
+              setVpnServer(data.config.server || '')
+              setVpnUser(data.config.user || '')
+              setVpnPass('')
+            }
+          }
         })
         .catch(function (e) {
           setVpn({ ok: false, error: (e && e.message) || 'VPN 状态读取失败' })
@@ -8151,14 +8185,32 @@
 
     function save() {
       if (busy) return
+      var vpnServerText = String(vpnServer || '').trim()
+      if (vpnServerText && !/^https?:\/\//i.test(vpnServerText)) {
+        setError('VPN 网址需要以 http:// 或 https:// 开头')
+        return
+      }
+      var vpnPasswordText = String(vpnPass || '')
       setBusy(true)
       setError('')
       OA.mcp
         .saveConfig({ gatewayUrl: String(gateway || '').trim(), token: String(token || '').trim(), oaOrigin: String(oaOrigin || '').trim() })
         .then(function () {
+          // 同一个「保存」按钮：OA 网关配置 + VPN 配置（网址 / 账号 / 密码）一起存
+          if (vpnLoaded && OA.vpn && OA.vpn.saveConfig) {
+            return OA.vpn.saveConfig({
+              server: vpnServerText,
+              user: String(vpnUser || '').trim(),
+              password: vpnPasswordText,
+            })
+          }
+          return null
+        })
+        .then(function (vpnRes) {
           setToken('')
+          setVpnPass('')
           load()
-          OA.toast('配置已保存', 'success')
+          OA.toast(vpnRes ? '配置已保存（含 VPN）' : '配置已保存', 'success')
         })
         .catch(function (e) {
           setError((e && e.message) || '保存失败')
@@ -8293,7 +8345,7 @@
       ui.Page,
       {
         title: '连接设置',
-        subtitle: '致远 MCP 网关 + VPN（授权码只保存在本机 Host 侧）· 布局修复版 v2.0.1',
+        subtitle: '致远 MCP 网关 + VPN（授权码 / VPN 密码只保存在本机 Host 侧）· v2.1.1',
         actions: [h(ui.Btn, { key: 'r', icon: OA.icons.refresh, onClick: load }, '刷新状态')],
       },
       h(
@@ -8338,10 +8390,42 @@
       ),
       h(
         ui.Panel,
-        { title: '修改配置' },
+        { title: '修改配置（OA 网关 + VPN）' },
+        h(
+          'div',
+          { style: { fontSize: 12, fontWeight: 600, color: 'var(--oa-text-2)', marginBottom: 2 } },
+          'OA / MCP 网关'
+        ),
         labeled('网关地址', h(ui.Input, { value: gateway, onChange: setGateway, placeholder: 'https://<oa>/mcp-gateway/<appType>/apps/seeyon/message' })),
         labeled('MCP 授权码', h(ui.Input, { type: 'password', value: token, onChange: setToken, placeholder: '已配置时留空表示不修改' })),
         labeled('OA 站点（可选）', h(ui.Input, { value: oaOrigin, onChange: setOaOrigin, placeholder: 'https://<oa>' })),
+        h(
+          'div',
+          { style: { marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--oa-line)', fontSize: 12, fontWeight: 600, color: 'var(--oa-text-2)' } },
+          'VPN（aTrust）—— 网址、账号、密码'
+        ),
+        labeled(
+          'VPN 网址（服务器）',
+          h(ui.Input, { value: vpnServer, onChange: setVpnServer, placeholder: 'https://vpn.seeyon.com' })
+        ),
+        labeled('VPN 账号', h(ui.Input, { value: vpnUser, onChange: setVpnUser, placeholder: 'aTrust 登录账号 / 工号' })),
+        labeled(
+          'VPN 密码',
+          h(ui.Input, {
+            type: 'password',
+            value: vpnPass,
+            onChange: setVpnPass,
+            placeholder:
+              vpn && vpn.config && vpn.config.hasPassword ? '已保存 · 留空表示不修改' : '未保存 · 填一次（DPAPI 加密存本机）',
+          })
+        ),
+        h(
+          'div',
+          { className: 'oa-muted', style: { lineHeight: 1.7 } },
+          'VPN 密码只在保存时发给本机 Host，用 Windows DPAPI 加密存在 ~/.dsh/vpn/config.json；不会回显、不会下发到浏览器页面。',
+          h('br', null),
+          '改完点下面的「保存」：OA 网关配置和 VPN 配置会一起存；密码留空表示不改已保存的密码。'
+        ),
         error ? h(ui.Alert, { kind: 'error' }, error) : null,
         h(
           'div',
@@ -8354,7 +8438,7 @@
       h(
         ui.Panel,
         {
-          title: 'VPN（aTrust）',
+          title: 'VPN（aTrust）状态',
           extra: [
             vpn && vpn.tunnel && vpn.tunnel.up
               ? h(ui.Chip, { key: 'vpnup', kind: 'success' }, '已连接')
@@ -8408,12 +8492,14 @@
             ? h(ui.Btn, { disabled: vpnBusy || vpnViewOpen || !!(vpn && vpn.tunnel && vpn.tunnel.up), onClick: function () { setVpnViewOpen(true) } }, '打开登录控制台')
             : null,
           h(ui.Btn, { icon: OA.icons.check, disabled: vpnBusy, onClick: vpnDiagnose }, '诊断'),
-          h(ui.Btn, { onClick: loadVpn }, '刷新状态'),
+          h(ui.Btn, { onClick: function () { loadVpn(true) } }, '刷新状态'),
           h(ui.Btn, { onClick: vpnShowLog }, '打开日志')
         ),
         h(
           'div',
           { className: 'oa-muted', style: { marginTop: 10, lineHeight: 1.8 } },
+          'VPN 的网址、账号、密码在上面的「修改配置（OA 网关 + VPN）」里改，和 OA 地址放在一起，保存后立即生效。',
+          h('br', null),
           embeddedReady()
             ? '说明：桌面版点「连接 VPN」会在内置浏览器里打开 aTrust 登录页并自动填账号密码，隧道真的通了才算连上；遇到验证码会转「需要你接手」，你直接在内置浏览器里填即可。'
             : '说明：Web 版没有内置浏览器，点「连接 VPN」会用系统浏览器打开 aTrust 登录页；登录成功后隧道建立、状态自动变绿。',
