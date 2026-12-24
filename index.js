@@ -26,6 +26,9 @@ import {
 } from './mcp.js'
 import { reviewTask } from './review.js'
 import { exec } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { apply as applyVpnRoutes } from './vpn.js'
 import { apply as applySkillhubRoutes } from './skillhub.js'
 
@@ -35,6 +38,43 @@ export const inject = ['webServer']
 const ROUTE = '/dsh-ai/mcp'
 const MAX_BODY = 256 * 1024
 const VERSION = '0.1.0'
+
+// ---------------------------------------------------------------- 正文图片缓存（自由协同）
+// OA 的正文图片（fileUpload.do / rest/attachment/file）要 OA 登录会话，MCP 授权码拿不到。
+// 所以 Client 用 DSH 内置浏览器登录 OA → 在页面里 fetch 图片 → dataURL 发给 Host 存盘；
+// 之后统一由 /dsh-ai/mcp/image/:fileId 提供（同源 <img>，不依赖 OA 会话，离线也能看）。
+const IMAGE_HOME = process.env.DSH_HOME ? join(process.env.DSH_HOME) : join(homedir(), '.dsh')
+const IMAGE_DIR = join(process.env.DSHOA_SUITE_HOME || join(IMAGE_HOME, 'dsh-ai-workbench'), 'images')
+const IMAGE_MAX_BYTES = 20 * 1024 * 1024
+const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp' }
+
+function safeImageId(value) {
+  return String(value == null ? '' : value).replace(/[^0-9A-Za-z_-]/g, '')
+}
+
+function findCachedImage(fileId) {
+  const id = safeImageId(fileId)
+  if (!id) return null
+  for (const ext of Object.keys(IMAGE_TYPES)) {
+    const file = join(IMAGE_DIR, id + '.' + ext)
+    try {
+      if (existsSync(file)) return { path: file, type: IMAGE_TYPES[ext] }
+    } catch {
+      /* ignore */
+    }
+  }
+  return null
+}
+
+function dataUrlToImage(dataUrl) {
+  const match = /^data:image\/(png|jpe?g|webp|gif|bmp);base64,([\s\S]+)$/i.exec(String(dataUrl || ''))
+  if (!match) return null
+  const extRaw = match[1].toLowerCase()
+  const ext = extRaw === 'jpeg' ? 'jpg' : extRaw
+  const buffer = Buffer.from(match[2], 'base64')
+  if (!buffer.length || buffer.length > IMAGE_MAX_BYTES) return { error: '图片过大或为空' }
+  return { type: IMAGE_TYPES[ext], ext, buffer }
+}
 
 function sendJson(response, status, payload) {
   const body = Buffer.from(JSON.stringify(payload), 'utf8')
@@ -133,6 +173,39 @@ export function apply(ctx) {
     const method = String(request.method || 'GET').toUpperCase()
     const q = queryOf(request)
     const config = readMcpConfig()
+
+    // GET /image/:fileId —— 已缓存的正文图片（同源 <img> 用）
+    if (head === 'image' && parts.length === 2) {
+      if (method !== 'GET' && method !== 'HEAD') return sendJson(response, 405, { ok: false, code: 'method', message: '只支持 GET' })
+      const found = findCachedImage(parts[1])
+      if (!found) return sendJson(response, 404, { ok: false, code: 'not_found', message: '正文图片还没下载到本机' })
+      try {
+        const bytes = readFileSync(found.path)
+        response.writeHead(200, { 'Content-Type': found.type, 'Content-Length': bytes.length, 'Cache-Control': 'private, max-age=600' })
+        response.end(method === 'HEAD' ? undefined : bytes)
+      } catch (error) {
+        return sendJson(response, 500, { ok: false, code: 'internal', message: '读取图片失败：' + (error && error.message) })
+      }
+      return
+    }
+
+    // POST /image-cache  { fileId, dataUrl } —— 把内置浏览器抓到的正文图片存到本机
+    if (head === 'image-cache' && parts.length === 1) {
+      if (method !== 'POST') return sendJson(response, 405, { ok: false, code: 'method', message: '请用 POST' })
+      const body = await readJsonBody(request, 32 * 1024 * 1024)
+      const fileId = safeImageId(body.fileId)
+      if (!fileId) return sendJson(response, 400, { ok: false, code: 'args', message: '缺少 fileId' })
+      const image = dataUrlToImage(body.dataUrl)
+      if (!image) return sendJson(response, 400, { ok: false, code: 'args', message: 'dataUrl 不是合法图片' })
+      if (image.error) return sendJson(response, 400, { ok: false, code: 'args', message: image.error })
+      try {
+        mkdirSync(IMAGE_DIR, { recursive: true })
+        writeFileSync(join(IMAGE_DIR, fileId + '.' + image.ext), image.buffer)
+        return sendJson(response, 200, { ok: true, fileId, size: image.buffer.length, url: '/dsh-ai/mcp/image/' + encodeURIComponent(fileId) })
+      } catch (error) {
+        return sendJson(response, 500, { ok: false, code: 'internal', message: '保存图片失败：' + (error && error.message) })
+      }
+    }
 
     // GET /health
     if (head === 'health' && parts.length === 1) {
