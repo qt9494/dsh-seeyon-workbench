@@ -681,6 +681,7 @@ export function mapTask(row, ctx = {}) {
     title: String(raw.subject || raw.title || '').trim(),
     templateName,
     templateId,
+    bodyType: Number(raw.bodyType) || 0,
     sender: String(raw.senderName || raw.startMemberName || '').trim(),
     senderDept: String(raw.senderDepartmentName || '').trim(),
     importantLevel: clampLevel(raw.importantLevel),
@@ -774,6 +775,76 @@ function mapFieldType(def, label) {
     return /金额|费用|预算|价格|价款|报销|总额|小计|成本/.test(text) ? 'amount' : 'number'
   }
   return /金额|费用|预算|价格|价款|报销|总额/.test(text) ? 'amount' : 'text'
+}
+
+/** 正文 HTML → 纯文本：保留段落换行，链接保留地址，去掉标签。用于自由协同正文展示与 AI 审核。 */
+export function htmlToPlainText(html) {
+  let source = String(html == null ? '' : html)
+  source = source.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+  source = source.replace(/<a\b[^>]*?href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (match, href, label) => {
+    const labelText = String(label || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
+    if (!labelText) return href
+    return href && href !== labelText ? labelText + '（' + href + '）' : labelText
+  })
+  source = source.replace(/<\s*br\s*\/?>/gi, '\n')
+  source = source.replace(/<\s*\/\s*(p|div|h[1-6]|li|tr|section|blockquote|table|ul|ol)\s*>/gi, '\n')
+  source = source.replace(/<\s*(p|div|h[1-6]|li|tr|section|blockquote|table|ul|ol)[^>]*>/gi, '\n')
+  source = source.replace(/<[^>]+>/g, '')
+  source = source
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&amp;/gi, '&')
+  source = source.replace(/&#x([0-9a-f]+);/gi, (match, hex) => {
+    try {
+      return String.fromCodePoint(parseInt(hex, 16))
+    } catch {
+      return match
+    }
+  })
+  source = source.replace(/&#(\d+);/g, (match, num) => {
+    try {
+      return String.fromCodePoint(Number(num))
+    } catch {
+      return match
+    }
+  })
+  return source
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+/**
+ * 自由协同（无流程模板）的「正文」：content 是 HTML，内嵌图片在 bodyImages。
+ * 没有 templateId 才判为自由协同；普通 CAP4 待办的 content 都是 null。
+ */
+export function freeCollabBody(record, oaOrigin) {
+  const source = record && typeof record === 'object' ? record : {}
+  const html = typeof source.content === 'string' ? source.content : ''
+  const text = htmlToPlainText(html)
+  const images = (Array.isArray(source.bodyImages) ? source.bodyImages : [])
+    .map((img) => {
+      const item = img && typeof img === 'object' ? img : {}
+      return {
+        fileId: String(item.fileId || ''),
+        src: absoluteUrl(String(item.src || item.downloadUrl || ''), oaOrigin),
+        downloadUrl: absoluteUrl(String(item.downloadUrl || ''), oaOrigin),
+        width: Number(item.width) || 0,
+        height: Number(item.height) || 0,
+      }
+    })
+    .filter((img) => img.src)
+  const hasTemplate = Boolean(String(source.templateId == null ? '' : source.templateId).trim())
+  return {
+    isFreeCollab: !hasTemplate && (text.length > 0 || images.length > 0),
+    bodyType: Number(source.bodyType) || 0,
+    text,
+    images,
+  }
 }
 
 /** TaskDetail：详情 + 表单字段 + 审批历史 + 附件 + 可用动作。 */
@@ -1134,7 +1205,7 @@ export async function todoDetail(config, affairId, opts = {}) {
     oaOrigin: current.oaOrigin,
     templateName: String(record.templateName || ''),
   })
-  return { ok: true, historyPending: !historyReady, ...detail }
+  return { ok: true, historyPending: !historyReady, ...detail, content: freeCollabBody(record, current.oaOrigin) }
 }
 
 /** 历史缓存：同一事项 10 分钟内复用；后台拉取只留一份在途请求。 */

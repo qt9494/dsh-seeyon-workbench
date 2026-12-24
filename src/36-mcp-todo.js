@@ -75,6 +75,13 @@
     return String(value)
   }
 
+  /** 自由协同：没有流程模板（templateId 为空）+ bodyType=10（HTML 正文）。 */
+  function isFreeCollabTask(task) {
+    if (!task || typeof task !== 'object') return false
+    if (String(task.templateId || '').trim()) return false
+    return Number(task.bodyType) === 10
+  }
+
   /** 空值判断（含空数组、空对象）。 */
   function isEmptyValue(value) {
     if (value === undefined || value === null || value === '') return true
@@ -333,6 +340,49 @@
     var history = safeList(detail.history)
     var checklist = []
     var risks = []
+
+    // 0) 自由协同：没有表单字段，正文可能是 HTML / 图片 —— 不套用「必填/附件」那套规则
+    var contentInfo = detail.content && typeof detail.content === 'object' ? detail.content : null
+    if (contentInfo && contentInfo.isFreeCollab) {
+      var freeImages = safeList(contentInfo.images)
+      var freeText = String(contentInfo.text || '').trim()
+      var freeChecklist = [{ label: '表单字段', ok: null, tip: '自由协同没有表单字段，以正文为准' }]
+      if (freeText) freeChecklist.push({ label: '正文文字', ok: null, tip: '已读取 ' + freeText.length + ' 字' })
+      if (freeImages.length) {
+        freeChecklist.push({ label: '正文图片', ok: null, tip: '正文含 ' + freeImages.length + ' 张图片，AI 无法识别图片内容' })
+      }
+      var freeDays = overdueDays(task)
+      var freeOverdue = freeDays !== null ? freeDays > 0 : task.isOverdue === true
+      freeChecklist.push({
+        label: '办理时效',
+        ok: !freeOverdue,
+        tip: freeOverdue ? (freeDays !== null && freeDays > 0 ? '已超期 ' + freeDays + ' 天' : '已标记超期') : '未超期',
+      })
+      var freeRisks = []
+      if (freeImages.length) {
+        freeRisks.push({
+          level: 'medium',
+          title: '正文含图片，AI 未读取',
+          detail: '这条自由协同的正文里有 ' + freeImages.length + ' 张图片；AI 只能看文字，无法核对图片内容，请到 OA 里查看原图后再判断。',
+        })
+      } else if (!freeText) {
+        freeRisks.push({ level: 'medium', title: '正文无法解析', detail: '没有读到自由协同的正文，请到 OA 中查看原文。' })
+      }
+      if (freeOverdue) freeRisks.push({ level: 'medium', title: '办理超期', detail: '该事项已超过到达时限，建议优先处理。' })
+      return {
+        verdict: 'warn',
+        checklist: freeChecklist,
+        risks: freeRisks,
+        summary:
+          '自由协同（无表单字段）' +
+          (freeText ? '，正文 ' + freeText.length + ' 字' : '') +
+          (freeImages.length ? '，正文图片 ' + freeImages.length + ' 张' : '') +
+          '；AI 无法读取图片内容，请人工查看正文后判断。',
+        suggestion: freeImages.length
+          ? '这是自由协同，正文是图片；请先在 OA 里查看正文图片，确认内容后再决定同意或驳回。'
+          : '这是自由协同，没有表单字段；请阅读正文后人工判断是否同意。',
+      }
+    }
 
     // 1) 必填字段
     var requiredFields = fields.filter(function (field) {
@@ -1081,6 +1131,10 @@
     var actionState = useState('')
     var actionKind = actionState[0]
     var setActionKind = actionState[1]
+    // 正文图片加载失败（当前窗口没有 OA 会话）时，显示「到 OA 查看」的提示
+    var failedBodyImagesState = useState({})
+    var failedBodyImages = failedBodyImagesState[0]
+    var setFailedBodyImages = failedBodyImagesState[1]
 
     var detail = detailOf(load.data)
     var task = detail.task || props.task || {}
@@ -1092,6 +1146,12 @@
     var days = overdueDays(task)
     var overdue = isOverdue(task)
     var title = text(task.title || detail.title, '未命名待办')
+    // 自由协同正文（content 为 HTML；图片在 bodyImages）
+    var content = detail.content && typeof detail.content === 'object' ? detail.content : null
+    var contentText = content ? String(content.text || '').trim() : ''
+    var contentImages = content ? safeList(content.images) : []
+    var isFreeCollab = Boolean(content && content.isFreeCollab) || isFreeCollabTask(task)
+    var hasBody = contentText.length > 0 || contentImages.length > 0
 
     function onChangeComment(value) {
       setComment(value)
@@ -1178,7 +1238,13 @@
           throw new Error('模型未返回有效结论')
         })
         .catch(function (e) {
-          var next = buildAiReview({ task: task, fields: fields, history: history, attachments: attachments })
+          var next = buildAiReview({
+            task: task,
+            fields: fields,
+            history: history,
+            attachments: attachments,
+            content: detail.content || null,
+          })
           next.engine = 'rules'
           setAi(next)
           OA.toast('大模型暂不可用，已用本地规则生成：' + ((e && e.message) || '').slice(0, 40), 'warn')
@@ -1202,7 +1268,7 @@
         'div',
         { className: 'oa-kv' },
         h(KV, { k: '标题', v: title }),
-        h(KV, { k: '模板', v: text(task.templateName || detail.templateName, '未知模板') }),
+        h(KV, { k: '模板', v: text(task.templateName || detail.templateName, isFreeCollab ? '自由协同' : '未知模板') }),
         h(KV, { k: '发起人', v: text(task.sender || detail.sender, '未知发起人') }),
         h(KV, { k: '到达时间', v: OA.fmt.dateTime(arrivalOf(task)) }),
         h(KV, {
@@ -1214,15 +1280,92 @@
       )
     )
 
-    var formPanel = h(
-      ui.Panel,
-      { title: '表单内容（只读）', key: 'form' },
-      load.loading && !load.data
-        ? h(ui.Spinner, { block: true })
-        : form.fields.length
-          ? h(ui.FormView, { fields: form.fields, data: form.data, readonly: true })
-          : h(ui.Empty, { title: '没有读到表单字段', hint: '网关可能只返回了审批信息，可看右侧审批历史' })
-    )
+    // 自由协同的正文（HTML → 文字 + bodyImages 里的图片）；普通表单待办通常没有正文
+    var bodyPanel = hasBody
+      ? h(
+          ui.Panel,
+          { title: '正文' + (isFreeCollab ? '（自由协同）' : ''), key: 'body' },
+          h(
+            'div',
+            { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+            contentText
+              ? h('div', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.8, fontSize: 13.5 } }, contentText)
+              : null,
+            contentImages.length
+              ? h(
+                  'div',
+                  { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+                  h(
+                    'div',
+                    { className: 'oa-muted' },
+                    '正文图片 ' + contentImages.length + ' 张（AI 只能读文字，图片内容需到 OA 里人工查看）'
+                  ),
+                  contentImages.map(function (image, index) {
+                    var item = image && typeof image === 'object' ? image : {}
+                    var source = String(item.src || item.downloadUrl || '')
+                    var failed = Boolean(failedBodyImages && failedBodyImages[index])
+                    return h(
+                      'div',
+                      { key: 'body-img-' + index, style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+                      failed
+                        ? h(
+                            ui.Alert,
+                            { kind: 'warn' },
+                            '正文图片加载失败：当前窗口没有 OA 登录会话。请点「在 OA 中查看原文」用已登录的浏览器查看图片。'
+                          )
+                        : source
+                          ? h('img', {
+                              src: source,
+                              alt: '正文图片 ' + (index + 1),
+                              style: {
+                                maxWidth: '100%',
+                                height: 'auto',
+                                borderRadius: 8,
+                                border: '1px solid var(--oa-line)',
+                                display: 'block',
+                              },
+                              onError: function () {
+                                setFailedBodyImages(function (prev) {
+                                  var next = Object.assign({}, prev || {})
+                                  next[index] = true
+                                  return next
+                                })
+                              },
+                            })
+                          : h('div', { className: 'oa-muted' }, '第 ' + (index + 1) + ' 张图片没有可用地址'),
+                      h(
+                        'div',
+                        { className: 'oa-toolbar' },
+                        source
+                          ? h(ui.Btn, { size: 'sm', onClick: function () { OA.mcp.openExternal(source) } }, '在新窗口打开图片')
+                          : null,
+                        h(ui.Btn, { size: 'sm', onClick: function () { OA.mcp.openExternal(task.url) } }, '在 OA 中查看原文')
+                      )
+                    )
+                  })
+                )
+              : null,
+            h(
+              'div',
+              { className: 'oa-muted', style: { lineHeight: 1.7 } },
+              '正文来自 OA 的富文本 / 图片；若图片显示不出来，是因为 DSH 窗口没有 OA 登录会话，点「在 OA 中查看原文」即可。'
+            )
+          )
+        )
+      : null
+
+    var formPanel =
+      isFreeCollab && !form.fields.length
+        ? null
+        : h(
+            ui.Panel,
+            { title: '表单内容（只读）', key: 'form' },
+            load.loading && !load.data
+              ? h(ui.Spinner, { block: true })
+              : form.fields.length
+                ? h(ui.FormView, { fields: form.fields, data: form.data, readonly: true })
+                : h(ui.Empty, { title: '没有读到表单字段', hint: '网关可能只返回了审批信息，可看右侧审批历史' })
+          )
 
     var attachPanel = h(
       ui.Panel,
@@ -1248,7 +1391,11 @@
               )
             })
           )
-        : h('div', { className: 'oa-muted' }, '该单据没有附件；AI 审核会把「无附件」列为需关注项。')
+        : h(
+            'div',
+            { className: 'oa-muted' },
+            isFreeCollab ? '自由协同没有独立附件；正文里的图片见「正文」面板。' : '该单据没有附件；AI 审核会把「无附件」列为需关注项。'
+          )
     )
 
     var historyPanel = h(
@@ -1393,7 +1540,7 @@
             alignItems: 'start',
           },
         },
-        h('div', { style: { display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 } }, infoPanel, formPanel, attachPanel),
+        h('div', { style: { display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 } }, infoPanel, bodyPanel, formPanel, attachPanel),
         h('div', { style: { display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 } }, historyPanel, aiPanel, approvalPanel, otherPanel)
       )
     }
@@ -1856,7 +2003,7 @@
               h(
                 'span',
                 { className: 'oa-row-meta' },
-                text(task.templateName, '未知模板') +
+                text(task.templateName, isFreeCollabTask(task) ? '自由协同' : '未知模板') +
                   ' · 发起人 ' +
                   text(task.sender) +
                   ' · 到达 ' +

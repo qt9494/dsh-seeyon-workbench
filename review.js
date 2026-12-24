@@ -163,11 +163,64 @@ async function callLlm(llm, messages, timeoutMs = 45000, jsonMode = true) {
 const REVIEW_CACHE = new Map()
 const REVIEW_TTL_MS = 5 * 60 * 1000
 
+/**
+ * 自由协同（无表单模板、正文是 HTML / 图片）的审核结论：
+ * 没有字段可核，图片内容模型读不到 —— 明确说「需人工查看」，不编造「缺附件」「字段齐全」之类的结论。
+ */
+export function reviewFreeCollab(task, content) {
+  const c = content && typeof content === 'object' ? content : {}
+  const images = Array.isArray(c.images) ? c.images : []
+  const text = String(c.text || '').trim()
+  const overdue = Boolean(task && task.isOverdue)
+  const checklist = [{ label: '表单字段', ok: null, tip: '自由协同没有表单字段，以正文为准' }]
+  if (text) checklist.push({ label: '正文文字', ok: null, tip: '已读取 ' + text.length + ' 字' })
+  if (images.length) {
+    checklist.push({ label: '正文图片', ok: null, tip: '正文含 ' + images.length + ' 张图片，AI 无法识别图片内容' })
+  }
+  checklist.push({ label: '办理时效', ok: !overdue, tip: overdue ? '已超期，建议尽快处理' : '未超期' })
+
+  const risks = []
+  if (images.length) {
+    risks.push({
+      level: 'medium',
+      title: '正文含图片，AI 未读取',
+      detail:
+        '这条自由协同的正文里有 ' +
+        images.length +
+        ' 张图片；模型只能看到文字，无法核对图片内容，请到 OA 里查看原图后再判断。',
+    })
+  } else if (!text) {
+    risks.push({ level: 'medium', title: '正文无法解析', detail: '没有读到自由协同的正文，请到 OA 中查看原文。' })
+  }
+  if (overdue) risks.push({ level: 'medium', title: '办理超期', detail: '该事项已超过到达时限，建议优先处理。' })
+
+  const summary =
+    '自由协同（无表单字段）' +
+    (text ? '，正文 ' + text.length + ' 字' : '') +
+    (images.length ? '，正文图片 ' + images.length + ' 张' : '') +
+    '；AI 无法读取图片内容，请人工查看正文后判断。'
+  const suggestion = images.length
+    ? '这是自由协同，正文是图片；请先在 OA 里查看正文图片，确认内容后再决定同意或驳回。'
+    : '这是自由协同，没有表单字段；请阅读正文后人工判断是否同意。'
+  return {
+    engine: 'rules',
+    verdict: 'warn',
+    summary,
+    checklist,
+    risks,
+    suggestion,
+    note: '自由协同无表单字段，未调用模型；图片内容需人工查看',
+  }
+}
+
 /** 审单：try 大模型 → 失败回落规则（同一单据 5 分钟内复用结果）。 */
-export async function reviewTask(task, fields, history) {
+export async function reviewTask(task, fields, history, content) {
   const cacheKey = String((task && task.id) || '') + '|' + (fields || []).length
   const cached = REVIEW_CACHE.get(cacheKey)
   if (cached && cached.expiresAt > Date.now()) return cached.value
+  if (content && typeof content === 'object' && content.isFreeCollab) {
+    return remember(cacheKey, reviewFreeCollab(task, content))
+  }
   const llm = resolveLlm()
   const ruleResult = reviewByRules(task, fields, history)
   if (!llm.apiKey) return remember(cacheKey, { ...ruleResult, engine: 'rules', note: '未配置模型 Key，使用规则引擎' })

@@ -183,7 +183,7 @@ export function apply(ctx) {
       const affairId = String(body.affairId == null ? '' : body.affairId).trim()
       if (!affairId) throw new McpError('args', '缺少待办 ID（affairId）')
       const detail = await todoDetail(config, affairId, { historyWaitMs: 1500 })
-      const result = await reviewTask(detail.task || {}, detail.fields || [], detail.history || [])
+      const result = await reviewTask(detail.task || {}, detail.fields || [], detail.history || [], detail.content || null)
       return sendJson(response, 200, { ok: true, ...result })
     }
 
