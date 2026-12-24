@@ -1131,17 +1131,6 @@
     var actionState = useState('')
     var actionKind = actionState[0]
     var setActionKind = actionState[1]
-    // 正文图片加载失败（当前窗口没有 OA 会话）时，显示「到 OA 查看」的提示
-    var failedBodyImagesState = useState({})
-    var failedBodyImages = failedBodyImagesState[0]
-    var setFailedBodyImages = failedBodyImagesState[1]
-    // 正文图片缓存版本（保存到本机后 +1，让 <img> 重新加载）+ 是否打开「内置浏览器登录 OA 下载图片」弹窗
-    var imgTickState = useState(0)
-    var imgTick = imgTickState[0]
-    var setImgTick = imgTickState[1]
-    var imgModalState = useState(false)
-    var imgModal = imgModalState[0]
-    var setImgModal = imgModalState[1]
 
     var detail = detailOf(load.data)
     var task = detail.task || props.task || {}
@@ -1159,14 +1148,6 @@
     var contentImages = content ? safeList(content.images) : []
     var isFreeCollab = Boolean(content && content.isFreeCollab) || isFreeCollabTask(task)
     var hasBody = contentText.length > 0 || contentImages.length > 0
-    var canEmbedBrowser = (function () {
-      try {
-        var d = window.dshDesktop
-        return Boolean(d && d.protocolVersion === 1 && d.browser && typeof d.browser.acquire === 'function')
-      } catch (e) {
-        return false
-      }
-    })()
 
     function onChangeComment(value) {
       setComment(value)
@@ -1309,80 +1290,19 @@
             contentImages.length
               ? h(
                   'div',
-                  { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
-                  h('div', { className: 'oa-muted' }, '正文图片 ' + contentImages.length + ' 张'),
-                  contentImages.map(function (image, index) {
-                    var item = image && typeof image === 'object' ? image : {}
-                    var fileId = String(item.fileId || '')
-                    var source = String(item.src || item.downloadUrl || '')
-                    var failed = Boolean(failedBodyImages && failedBodyImages[index])
-                    // 先走本机缓存（Host 同源路由）；没缓存过会 404 → onError → failed=true
-                    var cachedSrc = fileId
-                      ? '/dsh-ai/mcp/image/' + encodeURIComponent(fileId) + '?v=' + encodeURIComponent(String(imgTick || ''))
-                      : ''
-                    var displaySrc = cachedSrc || source
-                    return h(
-                      'div',
-                      { key: 'body-img-' + index, style: { display: 'flex', flexDirection: 'column', gap: 6 } },
-                      failed
-                        ? h(
-                            ui.Alert,
-                            { kind: 'warn' },
-                            '正文图片还没下载到本机。' +
-                              (canEmbedBrowser
-                                ? '点下面「下载并查看图片」：用 DSH 内置浏览器登录 OA 后会自动抓取并保存，之后直接显示。'
-                                : '当前是 Web 版没有内置浏览器，请点「在 OA 中查看原文」用已登录的浏览器查看。')
-                          )
-                        : displaySrc
-                          ? h('img', {
-                              src: displaySrc,
-                              alt: '正文图片 ' + (index + 1),
-                              style: {
-                                maxWidth: '100%',
-                                height: 'auto',
-                                borderRadius: 8,
-                                border: '1px solid var(--oa-line)',
-                                display: 'block',
-                              },
-                              onError: function () {
-                                setFailedBodyImages(function (prev) {
-                                  var next = Object.assign({}, prev || {})
-                                  next[index] = true
-                                  return next
-                                })
-                              },
-                            })
-                          : h('div', { className: 'oa-muted' }, '第 ' + (index + 1) + ' 张图片没有可用地址'),
-                      h(
-                        'div',
-                        { className: 'oa-toolbar' },
-                        canEmbedBrowser
-                          ? h(
-                              ui.Btn,
-                              {
-                                variant: failed ? 'primary' : undefined,
-                                size: 'sm',
-                                onClick: function () {
-                                  setImgModal(true)
-                                },
-                              },
-                              failed ? '下载并查看图片（内置浏览器登录 OA）' : '重新下载图片'
-                            )
-                          : null,
-                        source
-                          ? h(ui.Btn, { size: 'sm', onClick: function () { OA.mcp.openExternal(source) } }, '在新窗口打开图片')
-                          : null,
-                        h(ui.Btn, { size: 'sm', onClick: function () { OA.mcp.openExternal(task.url) } }, '在 OA 中查看原文')
-                      )
-                    )
-                  })
+                  { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+                  h(
+                    'div',
+                    { className: 'oa-muted', style: { lineHeight: 1.7 } },
+                    '正文含 ' + contentImages.length + ' 张图片（图片需要 OA 登录会话，插件内不加载）；请点「在 OA 中查看原文」查看图片。'
+                  ),
+                  h(
+                    'div',
+                    { className: 'oa-toolbar' },
+                    h(ui.Btn, { size: 'sm', onClick: function () { OA.mcp.openExternal(task.url) } }, '在 OA 中查看原文')
+                  )
                 )
-              : null,
-            h(
-              'div',
-              { className: 'oa-muted', style: { lineHeight: 1.7 } },
-              '正文里的图片需要 OA 登录会话才能下载；点「下载并查看图片」用 DSH 内置浏览器登录 OA 一次，插件会把图片保存到本机并直接显示。'
-            )
+              : null
           )
         )
       : null
@@ -1615,22 +1535,6 @@
             onDone: function () {
               setActionKind('')
               if (props.onChanged) props.onChanged()
-            },
-          })
-        : null,
-      imgModal && OA.OaImageView
-        ? h(OA.OaImageView, {
-            key: 'oaimg',
-            images: contentImages,
-            url: task.url,
-            onClose: function () {
-              setImgModal(false)
-            },
-            onSaved: function () {
-              setFailedBodyImages({})
-              setImgTick(Date.now())
-              setImgModal(false)
-              OA.toast('正文图片已下载到本机，详情里已显示', 'success')
             },
           })
         : null
