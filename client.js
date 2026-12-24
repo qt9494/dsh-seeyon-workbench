@@ -8243,7 +8243,7 @@
   }
 })();
 
-/* ==== src/94-oaimg.js (15.0 KB) ==== */
+/* ==== src/94-oaimg.js (15.6 KB) ==== */
 /**
  * src/94-oaimg.js — 自由协同「正文图片」下载与缓存。
  *
@@ -8396,6 +8396,7 @@
     var busyRef = useRef(false)
     var timerRef = useRef(null)
     var retryRef = useRef(null)
+    var failRef = useRef(0)
     var phasePair = useState('starting')
     var phase = phasePair[0]
     var setPhase = phasePair[1]
@@ -8468,6 +8469,7 @@
         busyRef.current = true
         try {
           var results = []
+          var lastStatus = ''
           for (var i = 0; i < images.length; i += 1) {
             var item = images[i] || {}
             var fileId = String(item.fileId || '')
@@ -8490,11 +8492,24 @@
                 info = null
               }
               if (info && info.ok && info.data) got = info
+              else if (info && info.status) lastStatus = String(info.status)
             }
-            if (!got) return // 还没登录 / 还没加载完；2.5 秒后重试
+            if (!got) {
+              // 还没登录 / 还没加载完；2.5 秒后重试
+              failRef.current += 1
+              if (failRef.current >= 4) {
+                setNote(
+                  '还没抓到图片' +
+                    (lastStatus ? '（HTTP ' + lastStatus + '）' : '') +
+                    '：请确认已登录 OA、VPN 已连接，然后点「登录好了，重试抓取」。'
+                )
+              }
+              return
+            }
             results.push({ fileId: fileId, dataUrl: got.data })
           }
           if (stoppedRef.current) return
+          failRef.current = 0
           setPhase('saving')
           setNote('已抓到 ' + results.length + ' 张图片，正在保存到本机…')
           for (var j = 0; j < results.length; j += 1) {
