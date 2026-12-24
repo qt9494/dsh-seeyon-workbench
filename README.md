@@ -46,12 +46,6 @@ dsh plugin add ./dsh-seeyon-workbench
 | VPN 网址 / 账号 / 密码 | 连接设置页「修改配置（OA 网关 + VPN）」面板，与 OA 地址一起保存；密码用 DPAPI 加密保存在 `~/.dsh/vpn/config.json`，留空表示不修改 |
 | 主题 | 页签条右上角切换，存在浏览器 localStorage |
 
-## 截图 / Screenshots
-
-![Upcoming meetings](assets/screenshot-1.png)
-![SkillHub](assets/screenshot-2.png)
-![Dark mode](assets/screenshot-3.png)
-
 ## 实现要点 / How it works
 
 - Host 半（`index.js`、`mcp.js`）把 MCP 网关收敛成同源路由 `/dsh-ai/mcp/*`：模板召回、建草稿、填单、校验、提交、待办读写、会议、用户/部门检索；授权码不下发浏览器。
