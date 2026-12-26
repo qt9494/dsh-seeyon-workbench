@@ -1,6 +1,6 @@
 {
     "name":  "dsh-seeyon-workbench",
-    "version":  "2.1.4",
+    "version":  "2.1.5",
     "description":  "Seeyon OA workbench for DeepSeek Harness: AI to-dos, form launch, upcoming meetings, SkillHub catalog and one-click aTrust VPN behind a single tabbed panel.",
     "type":  "module",
     "main":  "index.js",
@@ -43,10 +43,6 @@
                "win32"
            ],
     "license":  "MIT",
-    "repository":  {
-                       "type":  "git",
-                       "url":  "https://github.com/qt9494/dsh-seeyon-workbench.git"
-                   },
     "dsh":  {
                 "bundle":  {
                                "patch":  "./cordis.patch.yml"

@@ -25,24 +25,27 @@ A DeepSeek Harness plugin that puts Seeyon OA work into a single sidebar entry w
 
 ## 安装 / Install
 
-```sh
-dsh plugin add github:qt9494/dsh-seeyon-workbench
+插件包：`dsh-seeyon-workbench-2.1.5.tgz`（已含构建产物 `client.js`，无需再构建、无需联网装依赖）。
+
+> 如果从本仓库的 Releases 页面进入：下载同名 `dsh-seeyon-workbench-2.1.5.tgz` 即可。
+
+1. 把 `dsh-seeyon-workbench-2.1.5.tgz` 放到本机任意目录，例如 `D:\dsh-seeyon-workbench-2.1.5.tgz`；
+2. 打开 DSH → 左侧「插件」→「添加插件」→「安装第三方插件」→ 粘贴 tgz 的完整路径 → 安装；
+3. 装好后侧栏出现「致远工作台」（没出现就按 `Ctrl+R` 重载，或退出 DSH 重开）。
+
+会用命令行时也可以：
+
+```cmd
+dsh plugin --profile desktop add "D:\dsh-seeyon-workbench-2.1.5.tgz"
 ```
 
-从源码安装也可以（仓库自带构建产物 `client.js`，无需再构建）：
-
-```sh
-git clone https://github.com/qt9494/dsh-seeyon-workbench
-dsh plugin add ./dsh-seeyon-workbench
-```
-
-装好后侧栏会出现「致远工作台」，先在**连接设置**里填网关地址和 MCP 授权码（授权码只保存在本机 Host 侧 `~/.dsh/<profile>/seeyon-workbench/mcp.json`，不会下发到浏览器），再按需连接 VPN。
+装好后在**连接设置**里填网关地址和 MCP 授权码（授权码只保存在本机 Host 侧 `~/.dsh/dsh-ai-workbench/mcp.json`，不会下发到浏览器），再按需连接 VPN。
 
 ## 配置 / Configuration
 
 | 项 | 位置 |
 |---|---|
-| MCP 网关 + 授权码 | 连接设置页，或 `~/.dsh/<profile>/seeyon-workbench/mcp.json`（首次可从 `~/.dsh/seeyon-todo/config.json` 自动导入） |
+| MCP 网关 + 授权码 | 连接设置页，或 `~/.dsh/dsh-ai-workbench/mcp.json`（首次可从 `~/.dsh/seeyon-todo/config.json` 自动导入） |
 | VPN 网址 / 账号 / 密码 | 连接设置页「修改配置（OA 网关 + VPN）」面板，与 OA 地址一起保存；密码用 DPAPI 加密保存在 `~/.dsh/vpn/config.json`，留空表示不修改 |
 | 主题 | 页签条右上角切换，存在浏览器 localStorage |
 
